@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Options;
+using MyApp.Host.Gateway.Services;
 using MyApp.Host.Gateway.Sessions;
 using StackExchange.Redis;
 using ZiggyCreatures.Caching.Fusion;
@@ -56,7 +57,8 @@ public static class SessionConfiguration
                     databaseFactory: () => sp.GetRequiredService<IConnectionMultiplexer>().GetDatabase(),
                     key: GatewayConstant.Cache.DataProtectionKeys));
 
-            builder.Services.AddSingleton<ITicketStore, SessionTicketStore>();
+            builder.Services.AddSingleton<SessionTicketStore>();
+            builder.Services.AddSingleton<ITicketStore>(sp => sp.GetRequiredService<SessionTicketStore>());
 
             return builder;
         }

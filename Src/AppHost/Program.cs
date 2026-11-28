@@ -9,6 +9,7 @@ var userPassword = builder.AddParameterFromConfiguration(
 var adminPassword = builder.AddParameterFromConfiguration(
     "Z-PARAM-KEYCLOAK-ADMIN-USER-PASSWORD", "api_config:keycloak:user_admin_password", true);
 
+// Create containers required to start all the applications
 var redis = builder.AddRedisContainer();
 var postgres = builder.AddPostgresContainer();
 var keycloak = builder.AddKeycloakContainer([
@@ -18,6 +19,7 @@ var keycloak = builder.AddKeycloakContainer([
 ]);
 var mailPit = builder.AddMailPitContainer();
 
+// Create "containers" (not really containers but act like it) for our applications
 var api = builder.AddApiContainer(postgres, redis)
     .WaitFor(redis)
     .WaitFor(postgres)
@@ -30,5 +32,11 @@ var gateway = builder.AddGatewayContainer(api, redis, gatewaySecret)
     .WaitFor(api)
     .WaitFor(redis)
     .WaitForStart(keycloak);
+
+// Configure post creation environment variables for needing containers
+// Server-to-server call from the Keycloak container: resolved for the container network, not the browser
+keycloak.WithEnvironment(
+    name: "MYAPP_BFF_BACKCHANNEL_URL",
+    value: ReferenceExpression.Create($"{gateway.GetEndpoint("http")}/bff/backchannel"));
 
 builder.Build().Run();

@@ -155,7 +155,8 @@ public static class AuthenticationConfiguration
 
             builder.Services
                 .AddSingleton<TokenRefreshService>()
-                .AddSingleton<UserSyncService>();
+                .AddSingleton<UserSyncService>()
+                .AddSingleton<BackChannelLogoutService>();
 
             builder.Services.AddHttpClient(
                 name: GatewayConstant.HttpClients.Keycloak,

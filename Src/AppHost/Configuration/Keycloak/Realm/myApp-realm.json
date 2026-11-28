@@ -57,7 +57,9 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5299/signout-callback-oidc##http://localhost:5299/app/account-unavailable",
         "use.refresh.tokens": "true",
-        "backchannel.logout.session.required": "true"
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.url": "${MYAPP_BFF_BACKCHANNEL_URL}",
+        "backchannel.logout.revoke.offline.tokens": "false"
       },
       "protocolMappers": [
         {

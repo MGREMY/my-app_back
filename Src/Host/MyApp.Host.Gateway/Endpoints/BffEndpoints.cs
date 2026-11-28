@@ -5,8 +5,10 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using MyApp.Host.Gateway.Extension.Configuration;
 using MyApp.Host.Gateway.Responses;
+using MyApp.Host.Gateway.Services;
 
 namespace MyApp.Host.Gateway.Endpoints;
 
@@ -21,6 +23,7 @@ public static class BffEndpoints
             bff.MapGet("login", Login).AllowAnonymous();
             bff.MapGet("user", User).AllowAnonymous();
             bff.MapGet("logout", Logout).AllowAnonymous();
+            bff.MapPost("backchannel", BackChannel).AllowAnonymous().DisableAntiforgery();
 
             return app;
         }
@@ -86,6 +89,19 @@ public static class BffEndpoints
                 properties: new AuthenticationProperties { RedirectUri = GatewayConstant.FrontHomePath },
                 authenticationSchemes:
                 [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]);
+        }
+
+        private static async Task<Results<Ok, BadRequest>> BackChannel(
+            [FromForm(Name = "logout_token")] string logoutToken,
+            BackChannelLogoutService logoutService,
+            HttpContext context,
+            CancellationToken ct = default)
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store";
+
+            return await logoutService.LogoutAsync(logoutToken, ct)
+                ? TypedResults.Ok()
+                : TypedResults.BadRequest();
         }
     }
 
