@@ -7,12 +7,14 @@ public static class RedisContainer
     {
         public IResourceBuilder<RedisResource> AddRedisContainer()
         {
+            var password = builder.AddParameterFromConfiguration(
+                "Z-PARAM-REDIS-PASSWORD",
+                "api_config:redis:password",
+                true);
+
             var redis = builder.AddRedis(
-                "myAppRedis",
-                password: builder.AddParameterFromConfiguration(
-                    "Z-PARAM-REDIS-PASSWORD",
-                    "api_config:redis:password",
-                    true),
+                name: "myAppRedis",
+                password: password,
                 port: int.TryParse(builder.Configuration["api_config:redis:port"], out var port)
                     ? port
                     : throw new InvalidOperationException(nameof(port))

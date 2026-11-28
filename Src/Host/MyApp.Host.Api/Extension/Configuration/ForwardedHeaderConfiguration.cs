@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Options;
 
 namespace MyApp.Host.Api.Extension.Configuration;
 
@@ -9,18 +10,18 @@ public static class ForwardedHeaderConfiguration
     {
         public TBuilder AddAppForwardedHeaders()
         {
-            var config = builder.GetAppConfig();
+            builder.Services
+                .AddOptions<ForwardedHeadersOptions>()
+                .Configure<IOptions<ApiOption>>((options, apiOptions) =>
+                {
+                    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
+                                               | ForwardedHeaders.XForwardedProto
+                                               | ForwardedHeaders.XForwardedHost
+                                               | ForwardedHeaders.XForwardedPrefix;
 
-            builder.Services.Configure<ForwardedHeadersOptions>(options =>
-            {
-                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor
-                                           | ForwardedHeaders.XForwardedProto
-                                           | ForwardedHeaders.XForwardedHost
-                                           | ForwardedHeaders.XForwardedPrefix;
-
-                foreach (var network in config.ForwardedHeaders.KnownNetworks)
-                    options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
-            });
+                    foreach (var network in apiOptions.Value.ForwardedHeaders.KnownNetworks)
+                        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+                });
 
             return builder;
         }

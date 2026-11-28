@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace MyApp.Host.Api.Extension.Configuration;
@@ -10,7 +11,7 @@ public static class AuthenticationConfiguration
     {
         public TBuilder AddAppAuthentication()
         {
-            var config = builder.GetAppConfig();
+            var isDevelopment = builder.Environment.IsDevelopment();
 
             builder.Services
                 .AddAuthentication(options =>
@@ -21,13 +22,21 @@ public static class AuthenticationConfiguration
                 .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
                     options.IncludeErrorDetails = true;
-                    options.Authority = config.Auth.Domain;
+                    options.RequireHttpsMetadata = !isDevelopment;
+                });
+
+            builder.Services
+                .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+                .Configure<IOptions<ApiOption>>((options, apiOptions) =>
+                {
+                    var auth = apiOptions.Value.Auth;
+
+                    options.Authority = auth.Domain;
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
-                        ValidAudience = config.Auth.Audience,
-                        ValidIssuer = config.Auth.Domain
+                        ValidAudience = auth.Audience,
+                        ValidIssuer = auth.Domain
                     };
-                    options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
                 });
 
             return builder;

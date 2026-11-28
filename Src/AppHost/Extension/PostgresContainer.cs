@@ -7,17 +7,20 @@ public static class PostgresContainer
     {
         public IResourceBuilder<PostgresDatabaseResource> AddPostgresContainer()
         {
+            var userName = builder.AddParameterFromConfiguration(
+                "Z-PARAM-POSTGRES-USER",
+                "api_config:postgres:user",
+                true);
+            var password = builder.AddParameterFromConfiguration(
+                "Z-PARAM-POSTGRES-PASSWORD",
+                "api_config:postgres:password",
+                true);
+
             return builder.AddPostgres(
-                    "myAppPostgresServer",
-                    builder.AddParameterFromConfiguration(
-                        "Z-PARAM-POSTGRES-USER",
-                        "api_config:postgres:user",
-                        true),
-                    builder.AddParameterFromConfiguration(
-                        "Z-PARAM-POSTGRES-PASSWORD",
-                        "api_config:postgres:password",
-                        true),
-                    int.TryParse(builder.Configuration["api_config:postgres:port"], out var port)
+                    name: "myAppPostgresServer",
+                    userName: userName,
+                    password: password,
+                    port: int.TryParse(builder.Configuration["api_config:postgres:port"], out var port)
                         ? port
                         : throw new InvalidOperationException(nameof(port))
                 )

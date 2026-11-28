@@ -10,12 +10,10 @@ public static class ApiServiceConfiguration
     {
         public TBuilder AddAppServices()
         {
-            var config = builder.GetAppConfig();
-
             builder.Services
-                .AddMyAppPersistence(config.Database.ConnectionString)
-                .AddMyAppCache(config.Cache.ConnectionString)
-                .AddMyAppServices(options => { options.DataPath = config.Services.DataPath; });
+                .AddMyAppPersistence(sp => sp.GetAppOption().Database.ConnectionString)
+                .AddMyAppCache(sp => sp.GetAppOption().Cache.ConnectionString)
+                .AddMyAppServices((sp, options) => { options.DataPath = sp.GetAppOption().Services.DataPath; });
 
             return builder;
         }

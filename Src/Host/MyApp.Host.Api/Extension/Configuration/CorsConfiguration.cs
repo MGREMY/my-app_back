@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.Extensions.Options;
+
 namespace MyApp.Host.Api.Extension.Configuration;
 
 public static class CorsConfiguration
@@ -7,20 +10,21 @@ public static class CorsConfiguration
     {
         public TBuilder AddAppCors()
         {
-            var config = builder.GetAppConfig();
-
-            builder.Services.AddCors(options =>
-            {
-                options.AddDefaultPolicy(policy =>
+            builder.Services.AddCors();
+            builder.Services
+                .AddOptions<CorsOptions>()
+                .Configure<IOptions<ApiOption>>((options, apiOptions) =>
                 {
-                    policy
-                        .WithOrigins(config.Cors.Origins)
-                        .AllowAnyMethod()
-                        .AllowAnyHeader()
-                        .AllowCredentials()
-                        .WithExposedHeaders("Content-Disposition");
+                    options.AddDefaultPolicy(policy =>
+                    {
+                        policy
+                            .WithOrigins(apiOptions.Value.Cors.Origins)
+                            .AllowAnyMethod()
+                            .AllowAnyHeader()
+                            .AllowCredentials()
+                            .WithExposedHeaders("Content-Disposition");
+                    });
                 });
-            });
 
             return builder;
         }

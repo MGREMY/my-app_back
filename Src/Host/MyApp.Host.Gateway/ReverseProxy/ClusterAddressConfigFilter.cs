@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Yarp.ReverseProxy.Configuration;
 
 namespace MyApp.Host.Gateway.ReverseProxy;
@@ -9,9 +10,9 @@ public sealed class ClusterAddressConfigFilter : IProxyConfigFilter
 {
     private readonly IReadOnlyDictionary<string, string> _clusters;
 
-    public ClusterAddressConfigFilter(IReadOnlyDictionary<string, string> clusters)
+    public ClusterAddressConfigFilter(IOptions<GatewayOption> options)
     {
-        _clusters = clusters;
+        _clusters = options.Value.Clusters;
     }
 
     public ValueTask<ClusterConfig> ConfigureClusterAsync(ClusterConfig cluster, CancellationToken cancel)

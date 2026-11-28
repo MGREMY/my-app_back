@@ -18,9 +18,18 @@ Each concern lives in `Src/Host/MyApp.Host.Api/Extension/Configuration/<Concern>
 Both return the type they extend, so the chain stays typed. A framework method that returns `IApplicationBuilder`
 (for example `UseStatusCodePages`) must be wrapped in a `UseAppXxx()` extension for the same reason.
 
-**Settings.** An extension that needs settings reads them itself with `builder.GetAppConfig()` inside `AddAppXxx()`
-(see [Configuration](configuration.md)). Do not create per-extension option classes, and do not pass settings from
-`Program.cs` through an `Action<T>`: every setting belongs to `ApiOption`. When a `UseAppXxx()` needs a setting,
+**Settings.** An extension that needs settings reads `IOptions<ApiOption>` itself, when the framework builds its own
+options, never while registering (see [Configuration](configuration.md)):
+
+```csharp
+builder.Services
+    .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<ApiOption>>((options, apiOptions) => options.Authority = apiOptions.Value.Auth.Domain);
+```
+
+A registration that takes a factory instead of options (health checks, `AddMyAppPersistence`...) reads
+`serviceProvider.GetAppOption()`. Do not create per-extension option classes, and do not pass settings from
+`Program.cs`: every setting belongs to `ApiOption`. When a `UseAppXxx()` needs a setting,
 resolve it during `AddAppXxx()` instead. For example, CORS registers a default policy with the configured origins,
 and `UseAppCors()` only calls `UseCors()`.
 
@@ -43,9 +52,9 @@ Each layer exposes its own registration extension, and the host composes them:
 
 ```csharp
 builder.Services
-    .AddMyAppPersistence(config.Database.ConnectionString)   // Domain.Models: DbContext pool, Npgsql
-    .AddMyAppCache(config.Cache.ConnectionString)            // Services: FusionCache + Redis L2 + Redis backplane
-    .AddMyAppServices(options => { ... });                   // Services: use cases, ICacheService, file storage, options
+    .AddMyAppPersistence(sp => sp.GetAppOption().Database.ConnectionString)   // Domain.Models: DbContext pool, Npgsql
+    .AddMyAppCache(sp => sp.GetAppOption().Cache.ConnectionString)            // Services: FusionCache + Redis L2 + backplane
+    .AddMyAppServices((sp, options) => { ... });                              // Services: use cases, ICacheService, file storage
 ```
 
 A layer never registers infrastructure that belongs to another layer.

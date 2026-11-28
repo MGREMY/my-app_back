@@ -5,26 +5,32 @@ public static class KeycloakContainer
     extension<TBuilder>(TBuilder builder)
         where TBuilder : IDistributedApplicationBuilder
     {
-        public IResourceBuilder<KeycloakResource> AddKeycloakContainer()
+        public IResourceBuilder<KeycloakResource> AddKeycloakContainer(
+            (string name, IResourceBuilder<ParameterResource> resource)[] resources)
         {
-            return builder.AddKeycloak(
-                    "myAppKeycloak",
-                    adminUsername: builder.AddParameterFromConfiguration(
-                        "Z-PARAM-KEYCLOAK-ADMIN-USERNAME",
-                        "api_config:keycloak:admin_username",
-                        true),
-                    adminPassword: builder.AddParameterFromConfiguration(
-                        "Z-PARAM-KEYCLOAK-ADMIN-PASSWORD",
-                        "api_config:keycloak:admin_password",
-                        true),
-                    port: int.TryParse(builder.Configuration["api_config:keycloak:port"], out var port)
-                        ? port
-                        : throw new InvalidOperationException(nameof(port))
-                )
+            var superUserName = builder.AddParameterFromConfiguration(
+                "Z-PARAM-KEYCLOAK-ADMIN-USERNAME",
+                "api_config:keycloak:admin_username",
+                true);
+            var superUserPassword = builder.AddParameterFromConfiguration(
+                "Z-PARAM-KEYCLOAK-ADMIN-PASSWORD",
+                "api_config:keycloak:admin_password",
+                true);
+
+            var kc = builder.AddKeycloak(
+                name: "myAppKeycloak",
+                adminUsername: superUserName,
+                adminPassword: superUserPassword,
+                port: int.TryParse(builder.Configuration["api_config:keycloak:port"], out var port)
+                    ? port
+                    : throw new InvalidOperationException(nameof(port))
+            );
+
+            foreach (var resource in resources)
+                kc.WithEnvironment(resource.name, resource.resource);
+
+            return kc
                 .WithDataVolume()
-                // Note:
-                // Using this causes crash if `authorizationSettings` section is not deleted from JSON file
-                // When updating it. Please be careful
                 .WithRealmImport("./Configuration/Keycloak/Realm");
         }
     }

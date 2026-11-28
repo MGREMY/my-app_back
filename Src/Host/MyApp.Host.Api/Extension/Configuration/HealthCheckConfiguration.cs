@@ -7,13 +7,11 @@ public static class HealthCheckConfiguration
     {
         public TBuilder AddAppHealthChecks()
         {
-            var config = builder.GetAppConfig();
-
             builder.Services
                 .AddHealthChecks()
                 .AddDiskStorageHealthCheck(options => { options.CheckAllDrives = true; }, "system:diskStorage")
-                .AddNpgSql(config.Database.ConnectionString, name: "services:PostgreSQL")
-                .AddRedis(config.Cache.ConnectionString, "services:Redis");
+                .AddNpgSql(sp => sp.GetAppOption().Database.ConnectionString, name: "services:PostgreSQL")
+                .AddRedis(sp => sp.GetAppOption().Cache.ConnectionString, "services:Redis");
 
             return builder;
         }

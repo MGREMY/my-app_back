@@ -29,7 +29,7 @@ public sealed partial class FileStorageServiceTests
         public Unit()
         {
             _dataPath = Path.Combine(_root, "data");
-            _provider = new ServiceCollection().AddMyAppServices(o => o.DataPath = _dataPath).BuildServiceProvider();
+            _provider = new ServiceCollection().AddMyAppServices((_, o) => o.DataPath = _dataPath).BuildServiceProvider();
             _storage = _provider.GetRequiredService<IFileStorageService>();
         }
 

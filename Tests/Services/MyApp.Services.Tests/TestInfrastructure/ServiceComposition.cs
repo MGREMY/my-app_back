@@ -19,9 +19,9 @@ internal static class ServiceComposition
     {
         var services = new ServiceCollection()
             .AddLogging()
-            .AddMyAppPersistence(databaseConnectionString)
-            .AddMyAppCache(cacheConnectionString)
-            .AddMyAppServices(options => { options.DataPath = dataPath; });
+            .AddMyAppPersistence(_ => databaseConnectionString)
+            .AddMyAppCache(_ => cacheConnectionString)
+            .AddMyAppServices((_, options) => { options.DataPath = dataPath; });
 
         configure?.Invoke(services);
 

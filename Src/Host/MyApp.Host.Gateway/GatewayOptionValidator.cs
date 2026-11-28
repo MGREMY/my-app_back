@@ -1,0 +1,41 @@
+using Microsoft.Extensions.Options;
+
+namespace MyApp.Host.Gateway;
+
+/// <summary>
+///     Checks the required settings of <see cref="GatewayOption" />. Every missing key is reported in one failure, so
+///     they can all be fixed in one go.
+/// </summary>
+internal sealed class GatewayOptionValidator : IValidateOptions<GatewayOption>
+{
+    public ValidateOptionsResult Validate(string? name, GatewayOption options)
+    {
+        List<string> missingSettings = [];
+
+        foreach (var (clusterId, address) in options.Clusters)
+            Require(address, $"Clusters:{clusterId}");
+        Require(options.Cache.ConnectionString, "Cache:ConnectionString");
+        Require(options.Auth.Authority, "Auth:Authority");
+        Require(options.Auth.ClientId, "Auth:ClientId");
+        Require(options.Auth.ClientSecret, "Auth:ClientSecret");
+        if (options.Auth.Scopes is [])
+            AddMissing("Auth:Scopes");
+        if (options.Session.IdleTimeout <= TimeSpan.Zero)
+            AddMissing("Session:IdleTimeout");
+
+        return missingSettings is []
+            ? ValidateOptionsResult.Success
+            : ValidateOptionsResult.Fail($"Missing configuration: {string.Join(", ", missingSettings)}");
+
+        void Require(string value, string path)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                AddMissing(path);
+        }
+
+        void AddMissing(string path)
+        {
+            missingSettings.Add($"{GatewayOption.SectionKey}:{path}");
+        }
+    }
+}
