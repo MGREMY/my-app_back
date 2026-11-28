@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -23,10 +22,6 @@ namespace MyApp.Host.Api.Tests.TestInfrastructure;
 public sealed class ApiFactory : WebApplicationFactory<Program>
 {
     public const string EnvironmentName = "Testing";
-    public const string CorsOrigin = "https://front.example.test";
-
-    /// <summary>Test-only endpoint answering 204 when the antiforgery token of a POST is valid, 400 otherwise.</summary>
-    public const string AntiforgeryProbePath = "/__tests/antiforgery";
 
     /// <summary>Test-only path throwing <see cref="ExceptionProbeMessage"/>, behind the API exception handler.</summary>
     public const string ExceptionProbePath = "/__tests/exception";
@@ -62,7 +57,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             .UseSetting("Api:Cache:ConnectionString", containers.CacheConnectionString)
             .UseSetting("Api:Auth:Domain", "https://auth.example.test/realms/test")
             .UseSetting("Api:Auth:Audience", "myApp-tests")
-            .UseSetting("Api:Cors:Origins:0", CorsOrigin)
             .UseSetting("Api:Services:DataPath", _dataPath)
             .ConfigureTestServices(services =>
             {
@@ -79,7 +73,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                     options.DefaultForbidScheme = TestAuthHandler.SchemeName;
                 });
 
-                services.AddTransient<IStartupFilter, AntiforgeryProbeStartupFilter>();
                 services.AddTransient<IStartupFilter, ExceptionProbeStartupFilter>();
             });
     }
@@ -91,29 +84,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
         await using var scope = Services.CreateAsyncScope();
         await DatabaseSchema.CreateAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
-    }
-
-    /// <summary>
-    /// No API endpoint validates antiforgery tokens yet: this probe validates the token sent by
-    /// <see cref="ApiClientAuthExtensions.WithAntiforgeryTokenAsync"/>, to test the documented flow end to end.
-    /// </summary>
-    private sealed class AntiforgeryProbeStartupFilter : IStartupFilter
-    {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
-        {
-            return app =>
-            {
-                app.Map(AntiforgeryProbePath, probe => probe.Run(async context =>
-                {
-                    var antiforgery = context.RequestServices.GetRequiredService<IAntiforgery>();
-                    context.Response.StatusCode = await antiforgery.IsRequestValidAsync(context)
-                        ? StatusCodes.Status204NoContent
-                        : StatusCodes.Status400BadRequest;
-                }));
-
-                next(app);
-            };
-        }
     }
 
     /// <summary>

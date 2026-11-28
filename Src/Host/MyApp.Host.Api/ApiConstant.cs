@@ -16,6 +16,12 @@ public static class ApiConstant
         public const string Admin = nameof(Admin);
     }
 
+    public static class OpenApi
+    {
+        public const string SecurityScheme = "Keycloak";
+        public const string ScalarClientId = "myApp-scalar";
+    }
+
     public static class Role
     {
         public const string Admin = "admin";

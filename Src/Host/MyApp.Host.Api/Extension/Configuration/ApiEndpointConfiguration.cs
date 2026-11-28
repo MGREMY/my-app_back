@@ -1,5 +1,7 @@
 using Asp.Versioning;
+using Microsoft.AspNetCore.OpenApi;
 using MyApp.Host.Api.Endpoints;
+using MyApp.Host.Api.Extension.OpenApi;
 
 namespace MyApp.Host.Api.Extension.Configuration;
 
@@ -25,7 +27,13 @@ public static class ApiEndpointConfiguration
                     options.GroupNameFormat = "'v'VVV";
                     // Replace the placeholder with the actual version
                     options.SubstituteApiVersionInUrl = true;
-                }).AddOpenApi();
+                })
+                .AddOpenApi();
+
+            builder.Services.ConfigureAll<OpenApiOptions>(options =>
+            {
+                options.AddDocumentTransformer<KeycloakSecuritySchemeTransformer>();
+            });
 
             return builder;
         }
@@ -36,7 +44,6 @@ public static class ApiEndpointConfiguration
         public WebApplication UseAppEndpoints()
         {
             app.MapAuth().ToV1();
-            app.MapMisc().ToV1();
             app.MapUser().ToV1();
 
             return app;

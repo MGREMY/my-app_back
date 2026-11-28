@@ -17,7 +17,25 @@ public static class GatewayContainer
             var scopes = builder.Configuration.GetSection("gateway_config:auth:scopes").GetChildren()
                 .Select(x => x.Value).OfType<string>().ToArray();
 
-            return builder.AddProject<MyApp_Host_Gateway>("Gateway")
+            var gateway = builder.AddProject<MyApp_Host_Gateway>("Gateway");
+
+            return gateway
+                .WithUrls(context =>
+                {
+                    var http = gateway.GetEndpoint("http").Url;
+
+                    context.Urls.Clear();
+                    context.Urls.Add(new ResourceUrlAnnotation
+                    {
+                        Url = $"{http}/api/scalar",
+                        DisplayText = "Scalar documentation"
+                    });
+                    context.Urls.Add(new ResourceUrlAnnotation
+                    {
+                        Url = $"{http}/app",
+                        DisplayText = "Application root"
+                    });
+                })
                 .WithEnvironment("Gateway__Cache__ConnectionString", redis)
                 .WithEnvironment("Gateway__Auth__Authority", $"{authDomain}/realms/{authRealm}")
                 .WithEnvironment("Gateway__Auth__ClientId", builder.Configuration["gateway_config:auth:client_id"])
