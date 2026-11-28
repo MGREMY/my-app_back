@@ -49,6 +49,11 @@ public sealed class GatewayAuthOption
     /// Never <c>offline_access</c>: offline tokens outlive the Keycloak session.
     /// </summary>
     public string[] Scopes { get; set; } = [];
+
+    /// <summary>
+    /// Audience required on the Bearer tokens of non-browsers clients (the API client, <c>myApp-back</c>.
+    /// </summary>
+    public string Audience { get; set; } = string.Empty;
 }
 
 public sealed class GatewaySessionOption

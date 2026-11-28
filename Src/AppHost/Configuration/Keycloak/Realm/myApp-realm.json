@@ -15,7 +15,10 @@
   "roles": {
     "client": {
       "myApp-back": [
-        { "name": "admin", "description": "Administration of the application" }
+        {
+          "name": "admin",
+          "description": "Administration of the application"
+        }
       ]
     }
   },
@@ -47,13 +50,12 @@
       "consentRequired": false,
       "frontchannelLogout": false,
       "redirectUris": [
-        "http://localhost:5299/signin-oidc",
-        "https://localhost:7273/signin-oidc"
+        "http://localhost:5299/signin-oidc"
       ],
       "webOrigins": [],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5299/signout-callback-oidc##https://localhost:7273/signout-callback-oidc",
+        "post.logout.redirect.uris": "http://localhost:5299/signout-callback-oidc##http://localhost:5299/app/account-unavailable",
         "use.refresh.tokens": "true",
         "backchannel.logout.session.required": "true"
       },
@@ -96,7 +98,11 @@
       "enabled": true,
       "emailVerified": true,
       "credentials": [
-        { "type": "password", "value": "${MYAPP_USER_PASSWORD}", "temporary": false }
+        {
+          "type": "password",
+          "value": "${MYAPP_USER_PASSWORD}",
+          "temporary": false
+        }
       ]
     },
     {
@@ -107,10 +113,16 @@
       "enabled": true,
       "emailVerified": true,
       "credentials": [
-        { "type": "password", "value": "${MYAPP_ADMIN_PASSWORD}", "temporary": false }
+        {
+          "type": "password",
+          "value": "${MYAPP_ADMIN_PASSWORD}",
+          "temporary": false
+        }
       ],
       "clientRoles": {
-        "myApp-back": ["admin"]
+        "myApp-back": [
+          "admin"
+        ]
       }
     }
   ]

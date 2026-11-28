@@ -22,6 +22,10 @@ internal sealed class GatewayOptionValidator : IValidateOptions<GatewayOption>
             AddMissing("Auth:Scopes");
         if (options.Session.IdleTimeout <= TimeSpan.Zero)
             AddMissing("Session:IdleTimeout");
+        Require(options.Auth.Audience, "Auth:Audience");
+        // Since we call the API to sync the user, the API cluster must be defined
+        if (!options.Clusters.ContainsKey(GatewayConstant.Clusters.Back))
+            AddMissing($"Clusters:{GatewayConstant.Clusters.Back}");
 
         return missingSettings is []
             ? ValidateOptionsResult.Success

@@ -53,6 +53,9 @@
         "ClusterId": "back",
         "Order": 1,
         "AuthorizationPolicy": "default",
+        "Metadata": {
+          "Gateway.AttachToken": "true"
+        },
         "Match": {
           "Path": "/api/{**catch-all}"
         },
@@ -76,7 +79,7 @@
       "front": {
         "ClusterId": "front",
         "Order": 100,
-        "AuthorizationPolicy": "default",
+        "AuthorizationPolicy": "anonymous",
         "Match": {
           "Path": "/app/{**catch-all}"
         }
@@ -84,6 +87,20 @@
     },
     "Clusters": {
       "back": {
+        "HealthCheck": {
+          "Active": {
+            "Enabled": false,
+            "Interval": "00:00:15",
+            "Timeout": "00:00:05",
+            "Policy": "ConsecutiveFailures",
+            "Path": "/alive"
+          },
+          "Passive": {
+            "Enabled": true,
+            "Policy": "TransportFailureRate",
+            "ReactivationPeriod": "00:00:30"
+          }
+        },
         "Destinations": {
           "d1": {
             "Address": "http://set-by-gateway-clusters/"
@@ -91,6 +108,13 @@
         }
       },
       "front": {
+        "HealthCheck": {
+          "Passive": {
+            "Enabled": true,
+            "Policy": "TransportFailureRate",
+            "ReactivationPeriod": "00:00:30"
+          }
+        },
         "Destinations": {
           "d1": {
             "Address": "http://set-by-gateway-clusters/"

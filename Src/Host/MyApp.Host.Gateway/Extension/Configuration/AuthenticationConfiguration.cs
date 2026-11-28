@@ -1,8 +1,10 @@
 using System.Net.Mime;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using MyApp.Host.Gateway.Services;
 
 namespace MyApp.Host.Gateway.Extension.Configuration;
 
@@ -19,9 +21,20 @@ public static class AuthenticationConfiguration
             builder.Services
                 .AddAuthentication(options =>
                 {
-                    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+                    options.DefaultScheme = GatewayConstant.Schemes.Selector;
+                    // The OIDC sign-in (signin-oidc) writes the session cookie, never resolved through the selector
+                    options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                     options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
                     options.DefaultSignOutScheme = OpenIdConnectDefaults.AuthenticationScheme;
+                })
+                // A browser never sens Authorization by itself: a Bearer means a non browser client, no cookie, no CSRF
+                .AddPolicyScheme(GatewayConstant.Schemes.Selector, null, options =>
+                {
+                    options.ForwardDefaultSelector = context =>
+                        context.Request.Headers.Authorization.ToString()
+                            .StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                            ? JwtBearerDefaults.AuthenticationScheme
+                            : CookieAuthenticationDefaults.AuthenticationScheme;
                 })
                 .AddCookie(options =>
                 {
@@ -33,6 +46,10 @@ public static class AuthenticationConfiguration
                     // not Strict: the cookie would be missing on the return from Keycloak
                     options.Cookie.SameSite = SameSiteMode.Lax;
                     options.SlidingExpiration = true;
+
+                    options.Events.OnValidatePrincipal = context =>
+                        context.HttpContext.RequestServices
+                            .GetRequiredService<TokenRefreshService>().ValidateAsync(context);
                 })
                 .AddOpenIdConnect(options =>
                 {
@@ -60,6 +77,16 @@ public static class AuthenticationConfiguration
 
                         return Task.CompletedTask;
                     };
+
+                    options.Events.OnTokenValidated = context =>
+                        context.HttpContext.RequestServices
+                            .GetRequiredService<UserSyncService>().OnTokenValidatedAsync(context);
+                })
+                .AddJwtBearer(options =>
+                {
+                    options.RequireHttpsMetadata = !isDevelopment;
+                    // same claims as the cookie principal (sub, roles...)
+                    options.MapInboundClaims = false;
                 });
 
             builder.Services
@@ -83,6 +110,35 @@ public static class AuthenticationConfiguration
                     options.Scope.Clear();
                     foreach (var scope in auth.Scopes)
                         options.Scope.Add(scope);
+                });
+
+            builder.Services
+                .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+                .Configure<IOptions<GatewayOption>>((options, gatewayOptions) =>
+                {
+                    var auth = gatewayOptions.Value.Auth;
+
+                    options.Authority = auth.Authority;
+                    options.Audience = auth.Audience;
+                    options.TokenValidationParameters.NameClaimType = GatewayConstant.Claims.Name;
+                    options.TokenValidationParameters.RoleClaimType = GatewayConstant.Claims.Roles;
+                });
+
+            builder.Services
+                .AddSingleton<TokenRefreshService>()
+                .AddSingleton<UserSyncService>();
+
+            builder.Services.AddHttpClient(
+                name: GatewayConstant.HttpClients.Keycloak,
+                configureClient: options => { options.Timeout = TimeSpan.FromSeconds(10); });
+            builder.Services.AddHttpClient(GatewayConstant.HttpClients.Back)
+                .ConfigureHttpClient((sp, client) =>
+                {
+                    var address = sp.GetRequiredService<IOptions<GatewayOption>>()
+                        .Value.Clusters[GatewayConstant.Clusters.Back];
+
+                    client.BaseAddress = new Uri(address.EndsWith('/') ? address : $"{address}/");
+                    client.Timeout = TimeSpan.FromSeconds(10);
                 });
 
             return builder;

@@ -14,7 +14,8 @@ public static class ReverseProxyConfiguration
                 .AddJsonFile(GatewayConstant.ReverseProxyConfigPath, optional: false, reloadOnChange: false);
 
             builder.Services.AddReverseProxy()
-                .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
+                .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
+                .AddTransforms<AccessTokenTransformProvider>();
 
             builder.Services.AddSingleton<IProxyConfigFilter, ClusterAddressConfigFilter>();
 
@@ -26,7 +27,26 @@ public static class ReverseProxyConfiguration
     {
         public WebApplication UseAppReverseProxy()
         {
-            app.MapReverseProxy();
+            app.MapReverseProxy(proxy =>
+            {
+                proxy.Use((context, next) =>
+                {
+                    var attachesToken = context.GetReverseProxyFeature()
+                        .Route.Config.Metadata?.ContainsKey(GatewayConstant.Metadata.AttachToken) is true;
+
+                    // Expired token and Keycloak unreachable: temporary outage, the API is not called (addendum §4)
+                    if (attachesToken && context.Items.ContainsKey(GatewayConstant.Items.TokenUnavailable))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status502BadGateway;
+                        return Task.CompletedTask;
+                    }
+
+                    return next();
+                });
+                proxy.UseSessionAffinity();
+                proxy.UseLoadBalancing();
+                proxy.UsePassiveHealthChecks();
+            });
 
             return app;
         }

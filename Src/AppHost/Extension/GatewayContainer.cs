@@ -27,6 +27,7 @@ public static class GatewayContainer
                     for (var i = 0; i < scopes.Length; i++)
                         context.EnvironmentVariables[$"Gateway__Auth__Scopes__{i}"] = scopes[i];
                 })
+                .WithEnvironment("Gateway__Auth__Audience", builder.Configuration["api_config:auth:audience"])
                 .WithEnvironment("Gateway__Session__IdleTimeout",
                     builder.Configuration["gateway_config:session:idle_timeout"])
                 .WithEnvironment("Gateway__Clusters__back", api.GetEndpoint("http"))
