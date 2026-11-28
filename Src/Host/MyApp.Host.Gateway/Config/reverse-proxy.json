@@ -54,7 +54,8 @@
         "Order": 1,
         "AuthorizationPolicy": "default",
         "Metadata": {
-          "Gateway.AttachToken": "true"
+          "Gateway.AttachToken": "true",
+          "Gateway.RequireCsrf": "true"
         },
         "Match": {
           "Path": "/api/{**catch-all}"

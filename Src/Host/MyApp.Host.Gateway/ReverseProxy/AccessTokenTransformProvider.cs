@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Options;
@@ -15,10 +16,14 @@ namespace MyApp.Host.Gateway.ReverseProxy;
 public sealed class AccessTokenTransformProvider : ITransformProvider
 {
     private readonly IOptionsMonitor<CookieAuthenticationOptions> _cookieOptions;
+    private readonly IOptions<AntiforgeryOptions> _antiforgeryOptions;
 
-    public AccessTokenTransformProvider(IOptionsMonitor<CookieAuthenticationOptions> cookieOptions)
+    public AccessTokenTransformProvider(
+        IOptionsMonitor<CookieAuthenticationOptions> cookieOptions,
+        IOptions<AntiforgeryOptions> antiforgeryOptions)
     {
         _cookieOptions = cookieOptions;
+        _antiforgeryOptions = antiforgeryOptions;
     }
 
     public void ValidateRoute(TransformRouteValidationContext context)
@@ -32,10 +37,14 @@ public sealed class AccessTokenTransformProvider : ITransformProvider
     public void Apply(TransformBuilderContext context)
     {
         var sessionCookie = _cookieOptions.Get(CookieAuthenticationDefaults.AuthenticationScheme).Cookie.Name!;
+        var antiforgeryCookie = _antiforgeryOptions.Value.Cookie.Name!;
+        var removed = new HashSet<string>(StringComparer.Ordinal)
+            { sessionCookie, antiforgeryCookie, GatewayConstant.Cookies.CsrfToken };
 
         context.AddRequestTransform(transform =>
         {
-            RemoveCookie(transform.ProxyRequest, sessionCookie);
+            RemoveCookie(transform.ProxyRequest, removed);
+            transform.ProxyRequest.Headers.Remove(GatewayConstant.Csrf.HeaderName);
             return ValueTask.CompletedTask;
         });
 
@@ -60,14 +69,14 @@ public sealed class AccessTokenTransformProvider : ITransformProvider
         });
     }
 
-    private static void RemoveCookie(HttpRequestMessage request, string name)
+    private static void RemoveCookie(HttpRequestMessage request, HashSet<string> names)
     {
         if (!request.Headers.TryGetValues(HeaderNames.Cookie, out var values)) return;
 
         var kept = values.SelectMany(x => x.Split(
                 separator: ';',
                 options: StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-            .Where(x => !x.StartsWith($"{name}=", StringComparison.Ordinal))
+            .Where(x => x.IndexOf('=') is var i and > 0 && !names.Contains(x[..i]))
             .ToArray();
 
         request.Headers.Remove(HeaderNames.Cookie);

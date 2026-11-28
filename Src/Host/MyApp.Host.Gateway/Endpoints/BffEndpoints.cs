@@ -1,9 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http.HttpResults;
+using MyApp.Host.Gateway.Extension.Configuration;
 using MyApp.Host.Gateway.Responses;
 
 namespace MyApp.Host.Gateway.Endpoints;
@@ -37,10 +39,27 @@ public static class BffEndpoints
                 authenticationSchemes: [OpenIdConnectDefaults.AuthenticationScheme]);
         }
 
-        private static Results<UnauthorizedHttpResult, Ok<BffUserResponse>> User(HttpContext context)
+        private static Results<UnauthorizedHttpResult, Ok<BffUserResponse>> User(
+            HttpContext context,
+            IAntiforgery antiforgery,
+            IHostEnvironment hostEnvironment)
         {
             if (context.User.Identity?.IsAuthenticated is not true)
                 return TypedResults.Unauthorized();
+
+            if (!AuthenticationConfiguration.IsBearer(context.Request))
+            {
+                // Bound to the current user: issued once the session exists, never at sign-in (HttpContext.User still anonymous there)
+                var tokens = antiforgery.GetAndStoreTokens(context);
+                context.Response.Cookies.Append(GatewayConstant.Cookies.CsrfToken, tokens.RequestToken!,
+                    new CookieOptions
+                    {
+                        HttpOnly = false,
+                        SameSite = SameSiteMode.Strict,
+                        Path = "/",
+                        Secure = !hostEnvironment.IsDevelopment() || context.Request.IsHttps,
+                    });
+            }
 
             var user = context.User;
             var sid = user.FindFirstValue(GatewayConstant.Claims.SessionId);

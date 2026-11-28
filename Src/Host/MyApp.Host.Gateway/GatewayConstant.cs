@@ -12,6 +12,10 @@ public static class GatewayConstant
         // "__Host-" is dropped by the browser without Secure: name and policy change together
         public const string Session = "__Host-bff";
         public const string SessionDevelopment = "bff";
+
+        public const string CsrfToken = "XSRF-TOKEN";
+        public const string Antiforgery = "__Host-bff-af";
+        public const string AntiforgeryDevelopment = "bff-af";
     }
 
     public static class Cache
@@ -73,6 +77,11 @@ public static class GatewayConstant
         /// YARP route metadata: attach the session access token to the proxied request.
         /// </summary>
         public const string AttachToken = "Gateway.AttachToken";
+
+        /// <summary>
+        /// YARP route metadata: unsafe methods require a valid antiforgery token (cookie sessions only).
+        /// </summary>
+        public const string RequireCsrf = "Gateway.RequireCsrf";
     }
 
     public static class Items
@@ -81,5 +90,11 @@ public static class GatewayConstant
         /// Set when the token is expired and Keycloak could not refresh it: the proxy answers 502.
         /// </summary>
         public const string TokenUnavailable = "Gateway.TokenUnavailable";
+    }
+
+    public static class Csrf
+    {
+        public const string HeaderName = "X-XSRF-TOKEN";
+        public const string InvalidCode = "csrf_token_invalid";
     }
 }

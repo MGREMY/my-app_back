@@ -1,4 +1,5 @@
 using System.Net.Mime;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -30,11 +31,9 @@ public static class AuthenticationConfiguration
                 // A browser never sens Authorization by itself: a Bearer means a non browser client, no cookie, no CSRF
                 .AddPolicyScheme(GatewayConstant.Schemes.Selector, null, options =>
                 {
-                    options.ForwardDefaultSelector = context =>
-                        context.Request.Headers.Authorization.ToString()
-                            .StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-                            ? JwtBearerDefaults.AuthenticationScheme
-                            : CookieAuthenticationDefaults.AuthenticationScheme;
+                    options.ForwardDefaultSelector = context => IsBearer(context.Request)
+                        ? JwtBearerDefaults.AuthenticationScheme
+                        : CookieAuthenticationDefaults.AuthenticationScheme;
                 })
                 .AddCookie(options =>
                 {
@@ -50,6 +49,25 @@ public static class AuthenticationConfiguration
                     options.Events.OnValidatePrincipal = context =>
                         context.HttpContext.RequestServices
                             .GetRequiredService<TokenRefreshService>().ValidateAsync(context);
+
+                    options.Events.OnSigningOut = context =>
+                    {
+                        var http = context.HttpContext;
+                        var antiforgeryCookie = http.RequestServices.GetRequiredService<IOptions<AntiforgeryOptions>>()
+                            .Value.Cookie.Name!;
+
+                        // Same attribute as when written : "__Host-" cookie is only deleted with Secure and Path = /
+                        var cookieOptions = new CookieOptions
+                        {
+                            Path = "/",
+                            Secure = !isDevelopment || http.Request.IsHttps,
+                            SameSite = SameSiteMode.Strict
+                        };
+                        http.Response.Cookies.Delete(GatewayConstant.Cookies.CsrfToken, cookieOptions);
+                        http.Response.Cookies.Delete(antiforgeryCookie, cookieOptions);
+
+                        return Task.CompletedTask;
+                    };
                 })
                 .AddOpenIdConnect(options =>
                 {
@@ -87,6 +105,17 @@ public static class AuthenticationConfiguration
                     options.RequireHttpsMetadata = !isDevelopment;
                     // same claims as the cookie principal (sub, roles...)
                     options.MapInboundClaims = false;
+                });
+
+            builder.Services
+                .AddAntiforgery(options =>
+                {
+                    options.HeaderName = GatewayConstant.Csrf.HeaderName;
+                    options.Cookie.Name = isDevelopment
+                        ? GatewayConstant.Cookies.AntiforgeryDevelopment
+                        : GatewayConstant.Cookies.Antiforgery;
+                    options.Cookie.SecurePolicy = securePolicy;
+                    options.Cookie.SameSite = SameSiteMode.Strict;
                 });
 
             builder.Services
@@ -154,6 +183,9 @@ public static class AuthenticationConfiguration
             return app;
         }
     }
+
+    public static bool IsBearer(HttpRequest request) =>
+        request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsNavigation(HttpRequest request) =>
         request.Headers["Sec-Fetch-Mode"] == "navigate"

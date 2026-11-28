@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Antiforgery;
 using MyApp.Host.Gateway.ReverseProxy;
 using Yarp.ReverseProxy.Configuration;
 
@@ -29,6 +30,27 @@ public static class ReverseProxyConfiguration
         {
             app.MapReverseProxy(proxy =>
             {
+                proxy.Use(async (context, next) =>
+                {
+                    var metadata = context.GetReverseProxyFeature().Route.Config.Metadata;
+
+                    if (metadata?.ContainsKey(GatewayConstant.Metadata.RequireCsrf) is true
+                        && !AuthenticationConfiguration.IsBearer(context.Request)
+                        && !await context.RequestServices
+                            .GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
+                    {
+                        await TypedResults.Problem(
+                                statusCode: StatusCodes.Status403Forbidden,
+                                extensions: new Dictionary<string, object?>
+                                    { ["code"] = GatewayConstant.Csrf.InvalidCode })
+                            .ExecuteAsync(context);
+
+                        return;
+                    }
+
+                    await next();
+                });
+
                 proxy.Use((context, next) =>
                 {
                     var attachesToken = context.GetReverseProxyFeature()
@@ -43,6 +65,7 @@ public static class ReverseProxyConfiguration
 
                     return next();
                 });
+
                 proxy.UseSessionAffinity();
                 proxy.UseLoadBalancing();
                 proxy.UsePassiveHealthChecks();
