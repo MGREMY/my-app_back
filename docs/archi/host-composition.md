@@ -30,18 +30,21 @@ builder.Services
 A registration that takes a factory instead of options (health checks, `AddMyAppPersistence`...) reads
 `serviceProvider.GetAppOption()`. Do not create per-extension option classes, and do not pass settings from
 `Program.cs`: every setting belongs to `ApiOption`. When a `UseAppXxx()` needs a setting,
-resolve it during `AddAppXxx()` instead. For example, CORS registers a default policy with the configured origins,
-and `UseAppCors()` only calls `UseCors()`.
+resolve it during `AddAppXxx()` instead. For example, `AddAppForwardedHeaders()` configures the trusted networks,
+and `UseAppForwardedHeaders()` only calls `UseForwardedHeaders()`.
 
 **Middleware order** in `Program.cs` matters:
 
-1. CORS
+1. forwarded headers
 2. exception handler
 3. problem details
 4. authentication
 5. authorization
 6. OpenAPI
-7. endpoints
+7. health endpoints
+8. endpoints
+
+Forwarded headers come first, so that everything after sees the scheme, host and prefix of the Gateway.
 
 Problem details run before authentication so that the `401` / `403` it produces get a body (see
 [Cross-cutting concerns](cross-cutting.md#errors)).
@@ -73,3 +76,18 @@ The consequence: only put an interface in `Services.Abstractions` if it is a ser
 Infrastructure used by the services is not a use case. Its interface lives in `MyApp.Services`, next to its
 implementation and out of the scan, and `AddMyAppServices()` registers it explicitly with the lifetime it needs:
 `Caching/ICacheService` as a singleton, `IO/IFileStorageService` as scoped.
+
+## The Gateway
+
+`MyApp.Host.Gateway` follows the same rules (`Extension/Configuration/<Concern>Configuration.cs`, settings read
+through `IOptions<GatewayOption>`). It has no service layer: its own services (`Services/`, `Sessions/`) are
+registered explicitly by the extension that uses them. Its pipeline:
+
+1. forwarded headers
+2. authentication (the refresh runs here, in the cookie validation)
+3. authorization
+4. health endpoints
+5. BFF endpoints (`/bff/...`)
+6. reverse proxy, with its own pipeline (CSRF, token unavailable, YARP middlewares)
+
+See [Gateway](gateway.md) for each step.

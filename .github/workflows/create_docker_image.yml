@@ -21,6 +21,9 @@ jobs:
     strategy:
       matrix:
         platform: [ linux/amd64, linux/arm64 ]
+        image:
+          - { name: api, dockerfile: docker/myApp/Dockerfile, suffix: "" }
+          - { name: gateway, dockerfile: docker/gateway/Dockerfile, suffix: "-gateway" }
       fail-fast: true
 
     steps:
@@ -28,9 +31,10 @@ jobs:
         run: |
           platform=${{ matrix.platform }}
           echo "PLATFORM_PAIR=${platform//\//-}" >> $GITHUB_ENV
+          echo "IMAGE_NAME_LC=${IMAGE_NAME,,}${{ matrix.image.suffix }}" >> $GITHUB_ENV
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -47,12 +51,6 @@ jobs:
       - name: Setup docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Set IMAGE_NAME_LC
-        run: |
-          echo "IMAGE_NAME_LC=${IMAGE_NAME,,}" >>${GITHUB_ENV}
-        env:
-          OWNER: '${{ env.IMAGE_NAME }}'
-
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v6
@@ -60,7 +58,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           provenance: false
           context: .
-          file: docker/myApp/Dockerfile
+          file: ${{ matrix.image.dockerfile }}
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_LC }}
           outputs: type=image,push-by-digest=true,name-canonical=true,push=true
 
@@ -71,9 +69,9 @@ jobs:
           touch "${{ runner.temp }}/digests/${digest#sha256:}"
 
       - name: Upload digest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: digests-${{ env.PLATFORM_PAIR }}
+          name: digests-${{ matrix.image.name }}-${{ env.PLATFORM_PAIR }}
           path: ${{ runner.temp }}/digests/*
           retention-days: 1
 
@@ -88,13 +86,19 @@ jobs:
 
     needs:
       - build
+    
+    strategy:
+      matrix:
+        image:
+          - { name: api, suffix: "" }
+          - { name: gateway, suffix: "-gateway" }
 
     steps:
       - name: Download digests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digests-*
+          pattern: digests-${{ matrix.image.name }}-*
           merge-multiple: true
 
       - name: Log in to the Container registry
@@ -109,15 +113,13 @@ jobs:
 
       - name: Set IMAGE_NAME_LC
         run: |
-          echo "IMAGE_NAME_LC=${IMAGE_NAME,,}" >>${GITHUB_ENV}
-        env:
-          IMAGE_NAME: '${{ env.IMAGE_NAME }}'
+          echo "IMAGE_NAME_LC=${IMAGE_NAME,,}${{ matrix.image.suffix }}" >> ${GITHUB_ENV}
 
       - name: Extract metadata for docker
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_LC }}
           tags: |
             type=ref,event=tag
             type=raw,value=latest

@@ -17,7 +17,9 @@ page has the full details.
 ## Layout
 
 `Tests/` mirrors `Src/` one-to-one, grouping folders included. There is no test project for `Services.Abstractions`
-(contracts only), `ServiceDefaults` and `AppHost`. Test projects are in the `/Tests/...` solution folders of
+(contracts only), `ServiceDefaults` and `AppHost`. The Gateway (`MyApp.Host.Gateway`) has no test project yet: its
+behaviour (CSRF, challenge, transforms, refresh, user synchronization, back-channel logout, public Scalar routes) is
+to be covered by a `MyApp.Host.Gateway.Tests` project. Test projects are in the `/Tests/...` solution folders of
 `MyApp.slnx`.
 
 `Tests/Directory.Build.props` applies to every project of `Tests/`. A project whose name ends with `.Tests` gets the
@@ -142,11 +144,12 @@ Rules:
   and starts lazily.
 - JWT bearer is replaced by `TestAuthHandler`, which produces the claims read by `ClaimsPrincipalExtension`.
 - Tests only express who calls, with `ApiClientAuthExtensions`: clients are anonymous by default (`AsAnonymous()`),
-  `AsUser(...)`, `AsAdmin(...)` (both also take a `TestUsers` user) or `As(TestUser)`.
-  `await client.WithAntiforgeryTokenAsync()` sends the antiforgery token like a SPA. Other request options are in
+  `AsUser(...)`, `AsAdmin(...)` (both also take a `TestUsers` user) or `As(TestUser)`. Other request options are in
   `ApiClientExtensions` (`WithAccept`, `WithApiVersionHeader`, `QueryAsJsonAsync`).
-- No test builds tokens, cookies, claims or authentication headers itself. When authentication moves behind the BFF,
-  only `ApiFactory`, `TestAuthHandler` and `ApiClientAuthExtensions` change, never the test bodies.
+- No test builds tokens, cookies, claims or authentication headers itself: only `ApiFactory`, `TestAuthHandler` and
+  `ApiClientAuthExtensions` know how a caller is authenticated.
+- The API is tested on its own, as the Gateway calls it: a Bearer caller, without cookie nor antiforgery. What the
+  Gateway adds (session, CSRF, token forwarding) belongs to the Gateway tests.
 
 ## Adding a test
 
