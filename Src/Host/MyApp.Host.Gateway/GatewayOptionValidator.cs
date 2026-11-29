@@ -18,7 +18,9 @@ internal sealed class GatewayOptionValidator : IValidateOptions<GatewayOption>
         Require(options.Auth.Authority, "Auth:Authority");
         Require(options.Auth.ClientId, "Auth:ClientId");
         Require(options.Auth.ClientSecret, "Auth:ClientSecret");
-        if (options.Auth.Scopes is [])
+        if (options.Auth.Scopes is []
+            || options.Auth.Scopes.Any(string.IsNullOrWhiteSpace)
+            || !options.Auth.Scopes.Contains("openid"))
             AddMissing("Auth:Scopes");
         if (options.Session.IdleTimeout <= TimeSpan.Zero)
             AddMissing("Session:IdleTimeout");
@@ -26,6 +28,8 @@ internal sealed class GatewayOptionValidator : IValidateOptions<GatewayOption>
         // Since we call the API to sync the user, the API cluster must be defined
         if (!options.Clusters.ContainsKey(GatewayConstant.Clusters.Back))
             AddMissing($"Clusters:{GatewayConstant.Clusters.Back}");
+        if (!options.Clusters.ContainsKey(GatewayConstant.Clusters.Front))
+            AddMissing($"Clusters:{GatewayConstant.Clusters.Front}");
 
         return missingSettings is []
             ? ValidateOptionsResult.Success

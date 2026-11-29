@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -87,7 +88,7 @@ public sealed partial class TokenRefreshService
             case RefreshRejected:
                 await RejectAsync(context);
                 break;
-            case RefreshUnavailable when expiresAt <= now:
+            case RefreshUnavailable when expiresAt <= _timeProvider.GetUtcNow():
                 context.HttpContext.Items[GatewayConstant.Items.TokenUnavailable] = true;
                 break;
         }
@@ -157,7 +158,10 @@ public sealed partial class TokenRefreshService
             LogTokenRefreshFailedByTheIdentityProviderStatusCode(response.StatusCode);
             return new RefreshUnavailable();
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        catch (Exception e) when (e is HttpRequestException
+                                      or TaskCanceledException
+                                      or InvalidOperationException
+                                      or JsonException)
         {
             LogTokenRefreshFailedByTheIdentityProviderUnreachable(e);
             return new RefreshUnavailable();

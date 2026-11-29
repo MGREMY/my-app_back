@@ -94,6 +94,72 @@ public sealed partial class SessionTicketStoreTests
         }
 
         [Fact]
+        public async Task RemoveBySid_SeveralTicketsOfTheSid_RemovesEveryOne()
+        {
+            // A second sign-in in the same Keycloak session (SSO) reuses the sid
+            var sid = $"sid-{Guid.NewGuid():N}";
+            var firstKey = await Store.StoreAsync(Ticket(sid, "access-1"));
+            var secondKey = await Store.StoreAsync(Ticket(sid, "access-2"));
+
+            await Store.RemoveBySidAsync(sid, Ct);
+
+            (await Store.RetrieveAsync(firstKey)).ShouldBeNull();
+            (await Store.RetrieveAsync(secondKey)).ShouldBeNull();
+        }
+
+        [Fact]
+        public async Task RemoveBySid_AfterAnotherTicketOfTheSidWasRemoved_RemovesTheRemainingOne()
+        {
+            var sid = $"sid-{Guid.NewGuid():N}";
+            var firstKey = await Store.StoreAsync(Ticket(sid, "access-1"));
+            var secondKey = await Store.StoreAsync(Ticket(sid, "access-2"));
+            await Store.RemoveAsync(firstKey);
+
+            await Store.RemoveBySidAsync(sid, Ct);
+
+            (await Store.RetrieveAsync(secondKey)).ShouldBeNull();
+        }
+
+        [Fact]
+        public async Task Renew_AfterRemoveBySid_DoesNotRestoreTheTicket()
+        {
+            var sid = $"sid-{Guid.NewGuid():N}";
+            var key = await Store.StoreAsync(Ticket(sid, "access-1"));
+            // A request loads its ticket, the back-channel logout runs, then that request renews the ticket
+            var loaded = (await Store.RetrieveAsync(key)).ShouldNotBeNull();
+            await Store.RemoveBySidAsync(sid, Ct);
+
+            await Store.RenewAsync(key, loaded);
+
+            (await Store.RetrieveAsync(key)).ShouldBeNull();
+        }
+
+        [Fact]
+        public async Task Renew_AfterRemove_DoesNotRestoreTheTicket()
+        {
+            var key = await Store.StoreAsync(Ticket($"sid-{Guid.NewGuid():N}", "access-1"));
+            // A request loads its ticket, /bff/logout removes it, then that request renews the ticket
+            var loaded = (await Store.RetrieveAsync(key)).ShouldNotBeNull();
+            await Store.RemoveAsync(key);
+
+            await Store.RenewAsync(key, loaded);
+
+            (await Store.RetrieveAsync(key)).ShouldBeNull();
+        }
+
+        [Fact]
+        public async Task Store_NewTicketOfARevokedSid_IsKept()
+        {
+            // StoreAsync is a new sign-in: it never reads the revocation markers
+            var sid = $"sid-{Guid.NewGuid():N}";
+            await Store.RemoveBySidAsync(sid, Ct);
+
+            var key = await Store.StoreAsync(Ticket(sid, "access-1"));
+
+            (await Store.RetrieveAsync(key)).ShouldNotBeNull();
+        }
+
+        [Fact]
         public async Task RemoveBySid_UnknownSid_RemovesNothing()
         {
             var key = await Store.StoreAsync(Ticket($"sid-{Guid.NewGuid():N}", "access-1"));

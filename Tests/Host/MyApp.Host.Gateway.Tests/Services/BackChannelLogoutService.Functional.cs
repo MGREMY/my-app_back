@@ -44,16 +44,35 @@ public sealed partial class BackChannelLogoutServiceTests
         }
 
         [Fact]
-        public async Task Logout_TokenSignedWithRotatedKeys_RefreshesTheKeysAndEndsTheSession()
+        public async Task Logout_TokenSignedWithRotatedKeys_FetchesTheNewKeysAndEndsTheSession()
         {
             var session = TestSession.Create();
             var browser = await CreateClientAsync(session);
-            var newKey = IdentityProvider.RotateKeys();
+            // The cached metadata of the Gateway keeps the old key: only a direct fetch sees the new one
+            IdentityProvider.RotateKeys();
 
-            using var response = await PostLogoutTokenAsync(IdentityProvider.CreateLogoutToken(session.Sid, key: newKey));
+            using var response = await PostLogoutTokenAsync(IdentityProvider.CreateLogoutToken(session.Sid));
 
             response.StatusCode.ShouldBe(HttpStatusCode.OK);
             (await UserStatusAsync(browser)).ShouldBe(HttpStatusCode.Unauthorized);
+        }
+
+        [Fact]
+        public async Task Logout_SeveralTokensAfterARotation_EndEachSession()
+        {
+            var first = TestSession.Create();
+            var second = TestSession.Create();
+            var firstBrowser = await CreateClientAsync(first);
+            var secondBrowser = await CreateClientAsync(second);
+            IdentityProvider.RotateKeys();
+
+            using var firstResponse = await PostLogoutTokenAsync(IdentityProvider.CreateLogoutToken(first.Sid));
+            using var secondResponse = await PostLogoutTokenAsync(IdentityProvider.CreateLogoutToken(second.Sid));
+
+            firstResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+            secondResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await UserStatusAsync(firstBrowser)).ShouldBe(HttpStatusCode.Unauthorized);
+            (await UserStatusAsync(secondBrowser)).ShouldBe(HttpStatusCode.Unauthorized);
         }
 
         [Theory]
@@ -71,7 +90,7 @@ public sealed partial class BackChannelLogoutServiceTests
                 InvalidPart.Audience => IdentityProvider.CreateLogoutToken(session.Sid,
                     audience: FakeIdentityProvider.ApiAudience),
                 InvalidPart.Signature => IdentityProvider.CreateLogoutToken(session.Sid,
-                    key: FakeIdentityProvider.CreateUnknownKey()),
+                    key: IdentityProvider.CreateForgedKey()),
                 InvalidPart.Event => IdentityProvider.CreateLogoutToken(session.Sid, withEvent: false),
                 InvalidPart.Nonce => IdentityProvider.CreateLogoutToken(session.Sid, nonce: "a-nonce"),
                 InvalidPart.Sid => IdentityProvider.CreateLogoutToken(sid: null),

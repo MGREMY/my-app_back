@@ -45,6 +45,7 @@ public static class GatewayConstant
     public static class Clusters
     {
         public const string Back = "back";
+        public const string Front = "front";
     }
 
     public static class HttpClients

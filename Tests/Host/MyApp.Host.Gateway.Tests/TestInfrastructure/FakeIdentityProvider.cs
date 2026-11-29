@@ -13,12 +13,15 @@ namespace MyApp.Host.Gateway.Tests.TestInfrastructure;
 public sealed record TokenEndpointRequest(IReadOnlyDictionary<string, string> Form);
 
 /// <summary>
-/// Stands for Keycloak, without network: it is the OIDC configuration manager of the Gateway (metadata and signing
-/// keys, for the OIDC and JWT bearer schemes) and the handler of its <c>keycloak</c> HTTP client (token endpoint).
-/// It also signs the tokens the tests send (Bearer tokens, logout tokens).
+/// Stands for Keycloak, without network: it is the OIDC configuration manager of the Gateway (the cached metadata and
+/// signing keys, for the OIDC and JWT bearer schemes) and the handler of its <c>keycloak</c> HTTP client (discovery
+/// document, JWKS and token endpoints). It also signs the tokens the tests send (Bearer tokens, logout tokens).
 /// </summary>
 /// <remarks>
-/// Shared by the tests of the collection: <see cref="Reset" /> restores the initial key and token endpoint.
+/// Like the IdentityModel configuration manager since 8.x, <see cref="RequestRefresh" /> does not update the cached
+/// metadata before the next read: only a direct fetch of the discovery document sees rotated keys.
+/// Shared by the tests of the collection: <see cref="Reset" /> restores the initial key and token endpoint. The keys
+/// are created once, so metadata fetched by an earlier test stays consistent.
 /// </remarks>
 public sealed class FakeIdentityProvider : IConfigurationManager<OpenIdConnectConfiguration>
 {
@@ -29,12 +32,15 @@ public sealed class FakeIdentityProvider : IConfigurationManager<OpenIdConnectCo
     public const string AuthorizationEndpoint = $"{Issuer}/protocol/openid-connect/auth";
     public const string TokenEndpoint = $"{Issuer}/protocol/openid-connect/token";
     public const string EndSessionEndpoint = $"{Issuer}/protocol/openid-connect/logout";
+    public const string DiscoveryEndpoint = $"{Issuer}/.well-known/openid-configuration";
+    public const string JwksEndpoint = $"{Issuer}/protocol/openid-connect/certs";
 
     private readonly Lock _lock = new();
     private readonly List<TokenEndpointRequest> _tokenRequests = [];
     private Func<TokenEndpointRequest, Task<HttpResponseMessage>> _tokenEndpoint = null!;
-    private SecurityKey _publishedKey = null!;
-    private SecurityKey? _rotatedKey;
+    private readonly RsaSecurityKey _initialKey = CreateKey("key-1");
+    private readonly RsaSecurityKey _rotatedKey = CreateKey("key-2");
+    private RsaSecurityKey _currentKey = null!;
     private OpenIdConnectConfiguration _configuration = null!;
 
     public FakeIdentityProvider()
@@ -42,8 +48,8 @@ public sealed class FakeIdentityProvider : IConfigurationManager<OpenIdConnectCo
         Reset();
     }
 
-    /// <summary>The key of the published metadata: tokens signed with it are valid.</summary>
-    public SecurityKey SigningKey => _publishedKey;
+    /// <summary>The key Keycloak currently signs with.</summary>
+    public SecurityKey SigningKey => _currentKey;
 
     public IReadOnlyList<TokenEndpointRequest> TokenRequests
     {
@@ -59,26 +65,29 @@ public sealed class FakeIdentityProvider : IConfigurationManager<OpenIdConnectCo
         lock (_lock)
         {
             _tokenRequests.Clear();
-            _rotatedKey = null;
-            Publish(CreateKey("key-1"));
+            _currentKey = _initialKey;
+            _configuration = Configuration(_initialKey);
             _tokenEndpoint = _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotImplemented));
         }
     }
 
     /// <summary>
-    /// Keycloak rotates its keys: the returned key signs the new tokens, but the Gateway only knows it once it
-    /// refreshes its metadata (<see cref="RequestRefresh" />).
+    /// Keycloak rotates its keys: the returned key signs the new tokens and is served by the JWKS endpoint, while the
+    /// cached metadata of the Gateway still holds the old key.
     /// </summary>
     public SecurityKey RotateKeys()
     {
         lock (_lock)
-            return _rotatedKey = CreateKey("key-2");
+            return _currentKey = _rotatedKey;
     }
 
-    /// <summary>A valid key of nobody: tokens signed with it are forged.</summary>
-    public static SecurityKey CreateUnknownKey()
+    /// <summary>
+    /// A key of nobody, with the id of the published key: tokens signed with it are forged. Same id on purpose: the
+    /// signature is invalid, the key is not missing, so the Gateway does not fetch the metadata again.
+    /// </summary>
+    public SecurityKey CreateForgedKey()
     {
-        return CreateKey("unknown");
+        return CreateKey(_initialKey.KeyId);
     }
 
     // ---- Token endpoint -------------------------------------------------------------------------------------------
@@ -168,14 +177,9 @@ public sealed class FakeIdentityProvider : IConfigurationManager<OpenIdConnectCo
             return Task.FromResult(_configuration);
     }
 
+    /// <summary>Non-blocking, like the real manager: the metadata returned next is still the cached one.</summary>
     public void RequestRefresh()
     {
-        lock (_lock)
-        {
-            if (_rotatedKey is not null)
-                Publish(_rotatedKey);
-            _rotatedKey = null;
-        }
     }
 
     private string CreateToken(
@@ -198,30 +202,79 @@ public sealed class FakeIdentityProvider : IConfigurationManager<OpenIdConnectCo
         });
     }
 
-    private void Publish(SecurityKey key)
+    private static OpenIdConnectConfiguration Configuration(SecurityKey key)
     {
-        _publishedKey = key;
-        _configuration = new OpenIdConnectConfiguration
+        var configuration = new OpenIdConnectConfiguration
         {
             Issuer = Issuer,
             AuthorizationEndpoint = AuthorizationEndpoint,
             TokenEndpoint = TokenEndpoint,
             EndSessionEndpoint = EndSessionEndpoint,
         };
-        _configuration.SigningKeys.Add(key);
+        configuration.SigningKeys.Add(key);
+
+        return configuration;
     }
 
-    private static SecurityKey CreateKey(string keyId)
+    private static RsaSecurityKey CreateKey(string keyId)
     {
         return new RsaSecurityKey(RSA.Create(2048)) { KeyId = keyId };
+    }
+
+    private HttpResponseMessage Discovery()
+    {
+        return Json(new Dictionary<string, object>
+        {
+            ["issuer"] = Issuer,
+            ["authorization_endpoint"] = AuthorizationEndpoint,
+            ["token_endpoint"] = TokenEndpoint,
+            ["end_session_endpoint"] = EndSessionEndpoint,
+            ["jwks_uri"] = JwksEndpoint,
+        });
+    }
+
+    private HttpResponseMessage Jwks()
+    {
+        RsaSecurityKey key;
+        lock (_lock)
+            key = _currentKey;
+        var parameters = key.Rsa.ExportParameters(includePrivateParameters: false);
+
+        return Json(new Dictionary<string, object>
+        {
+            ["keys"] = new[]
+            {
+                new Dictionary<string, string>
+                {
+                    ["kty"] = "RSA",
+                    ["use"] = "sig",
+                    ["alg"] = "RS256",
+                    ["kid"] = key.KeyId,
+                    ["n"] = Base64UrlEncoder.Encode(parameters.Modulus),
+                    ["e"] = Base64UrlEncoder.Encode(parameters.Exponent),
+                },
+            },
+        });
+    }
+
+    private static HttpResponseMessage Json(object body)
+    {
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
     }
 
     private sealed class TokenEndpointHandler(FakeIdentityProvider provider) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.RequestUri?.ToString() != TokenEndpoint)
-                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            switch (request.RequestUri?.ToString())
+            {
+                case DiscoveryEndpoint:
+                    return provider.Discovery();
+                case JwksEndpoint:
+                    return provider.Jwks();
+                case not TokenEndpoint:
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
 
             var form = await request.Content!.ReadAsStringAsync(ct);
             var received = new TokenEndpointRequest(form

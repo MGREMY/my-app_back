@@ -15,6 +15,8 @@ public sealed class SessionTicketStore : ITicketStore
 {
     private const string SessionPrefix = "session";
     private const string SidPrefix = "sid";
+    private const string RevokedSessionPrefix = "revoked:session";
+    private const string RevokedSidPrefix = "revoked:sid";
 
     private readonly IFusionCache _cache;
     private readonly IDataProtector _dataProtector;
@@ -36,18 +38,17 @@ public sealed class SessionTicketStore : ITicketStore
     public async Task<string> StoreAsync(AuthenticationTicket ticket)
     {
         var key = Guid.NewGuid().ToString("N");
-        await RenewAsync(key, ticket);
+        await WriteAsync(key, ticket);
         return key;
     }
 
     public async Task RenewAsync(string key, AuthenticationTicket ticket)
     {
-        var options = EntryOptions(ticket);
-        await _cache.SetAsync($"{SessionPrefix}:{key}",
-            _dataProtector.Protect(TicketSerializer.Default.Serialize(ticket)), options);
+        await WriteAsync(key, ticket);
 
-        if (ticket.Principal.FindFirst(GatewayConstant.Claims.SessionId)?.Value is { } sid)
-            await _cache.SetAsync($"{SidPrefix}:{sid}", key, options);
+        // Write, then verify: a concurrent revocation is either seen here, or deletes the ticket after this write
+        if (await IsRevokedAsync(key, Sid(ticket)))
+            await _cache.RemoveAsync($"{SessionPrefix}:{key}");
     }
 
     public async Task<AuthenticationTicket?> RetrieveAsync(string key)
@@ -68,10 +69,8 @@ public sealed class SessionTicketStore : ITicketStore
 
     public async Task RemoveAsync(string key)
     {
-        if (await RetrieveAsync(key) is { } ticket
-            && ticket.Principal.FindFirst(GatewayConstant.Claims.SessionId)?.Value is { } sid)
-            await _cache.RemoveAsync($"{SidPrefix}:{sid}");
-
+        // Marker first, then removal: the order is what closes the race with RenewAsync
+        await MarkRevokedAsync($"{RevokedSessionPrefix}:{key}");
         await _cache.RemoveAsync($"{SessionPrefix}:{key}");
     }
 
@@ -80,18 +79,47 @@ public sealed class SessionTicketStore : ITicketStore
     /// </summary>
     public async Task RemoveBySidAsync(string sid, CancellationToken ct = default)
     {
-        var key = await _cache.TryGetAsync<string>($"{SidPrefix}:{sid}", token: ct);
-        if (key.HasValue)
-            await _cache.RemoveAsync($"{SessionPrefix}:{key.Value}", token: ct);
-
-        await _cache.RemoveAsync($"{SidPrefix}:{sid}", token: ct);
+        await MarkRevokedAsync($"{RevokedSidPrefix}:{sid}", ct);
+        await _cache.RemoveByTagAsync($"{SidPrefix}:{sid}", token: ct);
     }
+
+    private async Task WriteAsync(string key, AuthenticationTicket ticket)
+    {
+        await _cache.SetAsync(
+            key: $"{SessionPrefix}:{key}",
+            value: _dataProtector.Protect(TicketSerializer.Default.Serialize(ticket)),
+            options: EntryOptions(ticket),
+            tags: Sid(ticket) is { } sid ? [$"{SidPrefix}:{sid}"] : []);
+    }
+
+    private ValueTask MarkRevokedAsync(string markerKey, CancellationToken ct = default)
+        => _cache.SetAsync(key: markerKey,
+            value: true,
+            options: _cache.CreateEntryOptions(o => o.Duration = _idleTimeout),
+            token: ct);
+
+    private async Task<bool> IsRevokedAsync(string key, string? sid)
+    {
+        if ((await _cache.TryGetAsync<bool>($"{RevokedSessionPrefix}:{key}")).HasValue)
+            return true;
+
+        return sid is not null && (await _cache.TryGetAsync<bool>($"{RevokedSidPrefix}:{sid}")).HasValue;
+    }
+
+    private static string? Sid(AuthenticationTicket ticket)
+        => ticket.Principal.FindFirst(GatewayConstant.Claims.SessionId)?.Value;
 
     private FusionCacheEntryOptions EntryOptions(AuthenticationTicket ticket)
     {
         var now = _timeProvider.GetUtcNow();
-        var expiredAt = ticket.Properties.ExpiresUtc ?? now.Add(_idleTimeout);
+        var duration = (ticket.Properties.ExpiresUtc ?? now.Add(_idleTimeout)) - now;
 
-        return new FusionCacheEntryOptions { Duration = expiredAt - now, IsFailSafeEnabled = false };
+        return _cache.CreateEntryOptions(o =>
+        {
+            o.Duration = duration;
+            // The L1 copy is bounded (a lost backplane message), never longer than the ticket itself
+            o.MemoryCacheDuration = duration < TimeSpan.FromMinutes(1) ? duration : TimeSpan.FromMinutes(1);
+            o.DistributedCacheDuration = duration;
+        });
     }
 }

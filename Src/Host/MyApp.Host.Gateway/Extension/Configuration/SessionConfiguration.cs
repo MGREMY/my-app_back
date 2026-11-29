@@ -37,9 +37,13 @@ public static class SessionConfiguration
                 .WithCacheKeyPrefix(GatewayConstant.Cache.SessionsKeyPrefix)
                 .WithDefaultEntryOptions(o =>
                 {
+                    o.AllowBackgroundDistributedCacheOperations = false;
                     // Never serve an expired session (fail-safe is already off by default, explicit on purpose)
                     o.IsFailSafeEnabled = false;
                     o.AllowStaleOnReadOnly = false;
+                    // A revocation that does not reach Redis must fail, not be retried later in memory
+                    o.ReThrowDistributedCacheExceptions = true;
+                    o.ReThrowBackplaneExceptions = true;
                 })
                 .WithRegisteredSerializer()
                 .WithRegisteredDistributedCache()
