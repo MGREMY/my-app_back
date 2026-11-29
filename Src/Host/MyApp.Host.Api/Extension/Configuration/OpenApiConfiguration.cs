@@ -1,7 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using Scalar.AspNetCore;
 
 namespace MyApp.Host.Api.Extension.Configuration;
 
+[ExcludeFromCodeCoverage]
 public static class OpenApiConfiguration
 {
     extension(WebApplication app)

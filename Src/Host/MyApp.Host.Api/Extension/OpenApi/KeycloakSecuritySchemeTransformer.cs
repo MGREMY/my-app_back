@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
@@ -8,6 +9,7 @@ namespace MyApp.Host.Api.Extension.OpenApi;
 /// Declares the Keycloak OAuth2 security scheme (authorization code + PKCE) used by Scalar's "Authorize" button.
 /// Development only, like the rest of the OpenAPI documents.
 /// </summary>
+[ExcludeFromCodeCoverage]
 internal sealed class KeycloakSecuritySchemeTransformer : IOpenApiDocumentTransformer
 {
     private readonly IOptions<ApiOption> _options;
