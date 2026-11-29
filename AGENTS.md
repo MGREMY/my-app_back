@@ -87,7 +87,9 @@ Src/
     └── MyApp.Services.Generators/    Roslyn source generator (pagination), netstandard2.0
 Tests/                                Mirrors Src/ one-to-one
 ├── MyApp.Tests.Shared/               Shared test infrastructure: categories, conventions, containers, database
-├── Host/MyApp.Host.Api.Tests/
+├── Host/
+│   ├── MyApp.Host.Api.Tests/
+│   └── MyApp.Host.Gateway.Tests/     Real Gateway, fake clusters and fake Keycloak
 ├── Domain/
 │   ├── MyApp.Domain.Models.Tests/
 │   └── MyApp.Domain.Specifications.Tests/
@@ -195,7 +197,8 @@ The essentials, always applicable. Details, infrastructure and recipes are in [t
   `[Trait(TestCategory.Name, TestCategory.Xxx)]`. A convention test enforces it.
 - Levels: **unit** (in memory, no Docker) only where HTTP cannot reach or has too many cases; **integration** for the
   real layer on PostgreSQL and Redis containers (business rules are tested on the service); **functional** for what
-  HTTP adds (status codes, auth, problem details).
+  HTTP adds (status codes, auth, problem details). The Gateway is tested through HTTP against fake clusters and a
+  fake Keycloak ([tests](docs/archi/tests.md#gateway-tests)).
 - Test our code, not the frameworks; behaviour, not implementation; one behaviour at one level. No test for a
   missing feature: document it instead.
 - Names: `Method_Context_ExpectedResult`. Pass `Ct` (`TestContext.Current.CancellationToken`) to async calls.

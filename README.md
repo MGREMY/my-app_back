@@ -289,6 +289,7 @@ integration or functional test:
 | Unit        | One class in memory                                                              | no           |
 | Integration | Services, generated pagination and migrations on PostgreSQL and Redis containers | yes          |
 | Functional  | The whole API over HTTP, on the containers, with a test authentication           | yes          |
+| Functional  | The whole Gateway over HTTP, on Redis, with fake clusters and a fake Keycloak    | yes          |
 
 The containers are started by Testcontainers, once per test project, only when a test needs them.
 
@@ -339,7 +340,9 @@ Src/
     └── MyApp.Services.Generators/    Pagination source generator
 Tests/
 ├── MyApp.Tests.Shared/               Shared test infrastructure (containers, database reset, categories)
-├── Host/MyApp.Host.Api.Tests/        API unit and functional tests
+├── Host/
+│   ├── MyApp.Host.Api.Tests/         API unit and functional tests
+│   └── MyApp.Host.Gateway.Tests/     Gateway unit, integration and functional tests
 ├── Domain/
 │   ├── MyApp.Domain.Models.Tests/
 │   └── MyApp.Domain.Specifications.Tests/

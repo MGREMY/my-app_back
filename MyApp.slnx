@@ -25,6 +25,7 @@
     </Folder>
     <Folder Name="/Tests/Host/">
         <Project Path="Tests\Host\MyApp.Host.Api.Tests\MyApp.Host.Api.Tests.csproj" />
+        <Project Path="Tests/Host/MyApp.Host.Gateway.Tests/MyApp.Host.Gateway.Tests.csproj" />
     </Folder>
     <Folder Name="/Tests/Services/">
         <Project Path="Tests\Services\MyApp.Services.Generators.Tests\MyApp.Services.Generators.Tests.csproj" />

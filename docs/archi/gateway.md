@@ -211,6 +211,23 @@ In development, the AppHost injects them from its `gateway_config` section (`Src
   Keycloak), and the audience (`myApp-back`) and client roles mappers. `myApp-scalar` does not exist there.
 - **Several instances** share the sessions and the keys through Redis: no sticky session needed.
 
+## Tests
+
+`Tests/Host/MyApp.Host.Gateway.Tests` covers every behaviour of this page against the real Gateway, with fake
+clusters and a fake Keycloak (see [Tests](tests.md#gateway-tests)):
+
+| Test class | Covers |
+|------------|--------|
+| `ReverseProxyConfigurationTests` | routes and prefixes, anonymous routes, CSRF check (methods, forged or foreign token, Bearer), `502` |
+| `AccessTokenTransformProviderTests` | Bearer of the session, client Bearer kept, cookies and CSRF header never forwarded |
+| `AuthenticationConfigurationTests` | redirect or `401` challenge, PKCE, Bearer validation (audience, expiry, signature) |
+| `BffEndpointsTests` | `/bff/user` (CSRF cookies), `/bff/login` (local return URLs only), `/bff/logout` (`sid` check, end session) |
+| `TokenRefreshServiceTests` | refresh near expiry, one refresh for concurrent requests, rejection, outages |
+| `BackChannelLogoutServiceTests` | logout token validation, key rotation, session removal by `sid` |
+| `SessionTicketStoreTests` | ticket store on Redis: round trip, renewal, expiry, unreadable entries, removal by `sid` |
+| `UserSyncServiceTests` | user synchronization decisions (unit) |
+| `ClusterAddressConfigFilterTests` | cluster addresses from the configuration (unit) |
+
 ## Pitfalls
 
 - A route without `Gateway.RequireCsrf` reached by the browser with its cookie is open to CSRF.
