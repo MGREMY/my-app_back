@@ -40,6 +40,11 @@ Endpoints served by the Gateway itself (`Endpoints/BffEndpoints.cs`):
 | `POST /bff/backchannel` | Back-channel logout called by Keycloak (see [Logout](#logout)). |
 | `/alive`, `/health` | Health endpoints of the Gateway itself. |
 
+`/app` without its trailing slash is redirected to `/app/` (`302`, query string kept) by a URL rewrite rule at the
+start of `UseAppReverseProxy()`, before the proxy: the front is built with the base href `/app/`, and the Angular dev
+server (like nginx) answers `404` outside of it. It is a redirect, not a rewrite, so that the browser resolves the
+relative URLs of the front against `/app/`.
+
 The `front` route is anonymous so that the front can serve public pages; private pages are protected by the front
 (it calls `/bff/user` and redirects to `/bff/login`). The front must serve `/app/account-unavailable`, the page
 shown when a login is refused (see [User synchronization](#user-synchronization)).
@@ -218,7 +223,7 @@ clusters and a fake Keycloak (see [Tests](tests.md#gateway-tests)):
 
 | Test class | Covers |
 |------------|--------|
-| `ReverseProxyConfigurationTests` | routes and prefixes, anonymous routes, CSRF check (methods, forged or foreign token, Bearer), `502` |
+| `ReverseProxyConfigurationTests` | routes and prefixes, anonymous routes, `/app` redirect, CSRF check (methods, forged or foreign token, Bearer), `502` |
 | `AccessTokenTransformProviderTests` | Bearer of the session, client Bearer kept, cookies and CSRF header never forwarded |
 | `AuthenticationConfigurationTests` | redirect or `401` challenge, PKCE, Bearer validation (audience, expiry, signature) |
 | `BffEndpointsTests` | `/bff/user` (CSRF cookies), `/bff/login` (local return URLs only), `/bff/logout` (`sid` check, end session) |

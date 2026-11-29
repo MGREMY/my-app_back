@@ -88,6 +88,7 @@ registered explicitly by the extension that uses them. Its pipeline:
 3. authorization
 4. health endpoints
 5. BFF endpoints (`/bff/...`)
-6. reverse proxy, with its own pipeline (CSRF, token unavailable, YARP middlewares)
+6. `/app` to `/app/` redirect (URL rewrite), then the reverse proxy, with its own pipeline (CSRF, token unavailable,
+   YARP middlewares)
 
 See [Gateway](gateway.md) for each step.
