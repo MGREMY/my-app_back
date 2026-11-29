@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Rewrite;
 using MyApp.Host.Gateway.ReverseProxy;
 using Yarp.ReverseProxy.Configuration;
 
@@ -28,6 +29,10 @@ public static class ReverseProxyConfiguration
     {
         public WebApplication UseAppReverseProxy()
         {
+            app.UseRewriter(new RewriteOptions().AddRedirect(
+                regex: $"^{GatewayConstant.FrontHomePath.Trim('/')}$",
+                replacement: GatewayConstant.FrontHomePath));
+            
             app.MapReverseProxy(proxy =>
             {
                 proxy.Use(async (context, next) =>
