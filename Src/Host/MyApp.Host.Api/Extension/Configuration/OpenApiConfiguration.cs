@@ -1,7 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using Scalar.AspNetCore;
 
 namespace MyApp.Host.Api.Extension.Configuration;
 
+[ExcludeFromCodeCoverage]
 public static class OpenApiConfiguration
 {
     extension(WebApplication app)
@@ -27,7 +29,14 @@ public static class OpenApiConfiguration
 
                 options
                     .WithDefaultHttpClient(ScalarTarget.JavaScript, ScalarClient.Fetch)
-                    .WithTheme(ScalarTheme.Kepler);
+                    .WithTheme(ScalarTheme.Kepler)
+                    .AddPreferredSecuritySchemes(ApiConstant.OpenApi.SecurityScheme)
+                    .AddAuthorizationCodeFlow(ApiConstant.OpenApi.SecurityScheme, flow =>
+                    {
+                        flow.ClientId = ApiConstant.OpenApi.ScalarClientId;
+                        flow.Pkce = Pkce.Sha256;
+                        flow.SelectedScopes = ["openid", "profile", "email"];
+                    });
             });
 
             return app;

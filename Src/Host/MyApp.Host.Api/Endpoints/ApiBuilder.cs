@@ -10,8 +10,6 @@ public abstract class VersionedApiBuilder(IVersionedEndpointRouteBuilder builder
 
 public sealed class AuthApiBuilder(IVersionedEndpointRouteBuilder builder) : VersionedApiBuilder(builder);
 
-public sealed class MiscApiBuilder(IVersionedEndpointRouteBuilder builder) : VersionedApiBuilder(builder);
-
 public sealed class UserApiBuilder(IVersionedEndpointRouteBuilder builder) : VersionedApiBuilder(builder);
 
 public static class ApiBuilder
@@ -19,11 +17,6 @@ public static class ApiBuilder
     public static AuthApiBuilder MapAuth(this IEndpointRouteBuilder builder)
     {
         return new AuthApiBuilder(builder.NewAppVersionedApi("Auth").RequireAuthorization());
-    }
-
-    public static MiscApiBuilder MapMisc(this IEndpointRouteBuilder builder)
-    {
-        return new MiscApiBuilder(builder.NewAppVersionedApi("Misc"));
     }
 
     public static UserApiBuilder MapUser(this IEndpointRouteBuilder builder)

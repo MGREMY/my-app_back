@@ -58,6 +58,10 @@ Register the area in `UseAppEndpoints()` (`ApiEndpointConfiguration.cs`): `app.M
 
 - **Paginated lists** use the `QUERY` HTTP method with the pagination request in the body:
   `api.MapMethods(string.Empty, ["QUERY"], V1.Get)`. See [Pagination generator](pagination-generator.md).
+  `QUERY` is a safe method: it must never change state. The Gateway does not check the CSRF token on safe methods
+  (see [Gateway](gateway.md#csrf)), so a state-changing `QUERY` would be open to CSRF.
+- **Routes are reached through the Gateway**, under `/api` (`/api/users`): the API itself is never exposed. Every
+  route is versioned and authenticated by a Bearer token; there is no cookie, no CORS and no antiforgery here.
 - **Admin-only routes** add `.RequireAuthorization(ApiConstant.AuthorizationPolicies.Admin)`.
 - **A new version** adds a `ToV2()` and a `V2` class next to the existing ones.
 

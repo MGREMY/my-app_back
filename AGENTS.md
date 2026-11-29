@@ -8,7 +8,7 @@ When in doubt, follow the existing code: consistency with what is already there 
 
 ## Overview
 
-Backend API template built with:
+Backend API template behind a BFF gateway, built with:
 
 | Concern           | Technology                                                                      |
 |-------------------|---------------------------------------------------------------------------------|
@@ -16,7 +16,8 @@ Backend API template built with:
 | API               | ASP.NET Core Minimal API, Asp.Versioning                                        |
 | Database          | PostgreSQL through EF Core (Npgsql provider, lazy loading proxies)              |
 | Cache             | FusionCache (in-memory L1 + Redis L2 + Redis backplane), behind `ICacheService` |
-| Authentication    | JWT bearer (Keycloak in development)                                            |
+| Gateway (BFF)     | YARP, OpenID Connect, server-side sessions (FusionCache + Redis), antiforgery   |
+| Authentication    | OIDC at the Gateway, JWT bearer at the API (Keycloak in development)            |
 | Validation        | FluentValidation                                                                |
 | Documentation     | OpenAPI + Scalar (development only)                                             |
 | Observability     | OpenTelemetry, Serilog, health checks                                           |
@@ -40,12 +41,13 @@ dotnet test
 dotnet test --filter-trait "Category=Unit"
 ```
 
-Run the whole stack (API, PostgreSQL, Redis, Keycloak, MailPit) through Aspire, or the API alone (the `Api`
-configuration section must then be complete, see [configuration](docs/archi/configuration.md)):
+Run the whole stack (Gateway, API, PostgreSQL, Redis, Keycloak, MailPit) through Aspire, or one host alone (its
+`Api` or `Gateway` configuration section must then be complete, see [configuration](docs/archi/configuration.md)):
 
 ```bash
 dotnet run --project Src/AppHost
 dotnet run --project Src/Host/MyApp.Host.Api
+dotnet run --project Src/Host/MyApp.Host.Gateway
 ```
 
 EF Core migrations (generated in `Src/Domain/MyApp.Domain.Models/Migrations`). The tools start the API in
@@ -74,7 +76,8 @@ Src/
 ├── AppHost/                          Aspire orchestration (development only)
 ├── ServiceDefaults/                  Shared host setup: logging, OpenTelemetry, health endpoints
 ├── Host/
-│   └── MyApp.Host.Api/               HTTP layer: endpoints, API contracts, host configuration
+│   ├── MyApp.Host.Api/               HTTP layer: endpoints, API contracts, host configuration
+│   └── MyApp.Host.Gateway/           BFF: single entry point, reverse proxy, sessions, OIDC, CSRF
 ├── Domain/
 │   ├── MyApp.Domain.Models/          EF Core entities, AppDbContext, migrations, SQL scripts
 │   └── MyApp.Domain.Specifications/  Reusable query predicates (specification pattern)
@@ -84,7 +87,9 @@ Src/
     └── MyApp.Services.Generators/    Roslyn source generator (pagination), netstandard2.0
 Tests/                                Mirrors Src/ one-to-one
 ├── MyApp.Tests.Shared/               Shared test infrastructure: categories, conventions, containers, database
-├── Host/MyApp.Host.Api.Tests/
+├── Host/
+│   ├── MyApp.Host.Api.Tests/
+│   └── MyApp.Host.Gateway.Tests/     Real Gateway, fake clusters and fake Keycloak
 ├── Domain/
 │   ├── MyApp.Domain.Models.Tests/
 │   └── MyApp.Domain.Specifications.Tests/
@@ -104,13 +109,16 @@ Host.Api ──► Services ──► Services.Abstractions
    │            ├──────► Domain.Models
    │            └──────► Services.Generators (analyzer only)
    └──────► ServiceDefaults
-AppHost ──► Host.Api (orchestration only)
+Host.Gateway ──► ServiceDefaults
+AppHost ──► Host.Api, Host.Gateway (orchestration only)
 ```
 
 - `Services.Abstractions` depends on nothing. It only contains contracts.
 - `Domain.Specifications` only knows entities and expression trees. It never references EF Core APIs.
 - `Services` does not know the database provider. Npgsql is only referenced by `Domain.Models`.
 - `Host.Api` is the composition root. It is the only place that decides which infrastructure is used.
+- `Host.Gateway` references no other `Src/` project than `ServiceDefaults`: it only knows the API through HTTP.
+  Browsers reach the API through the Gateway only, so the API has no CORS and no antiforgery.
 - The generator is referenced with `OutputItemType="Analyzer" ReferenceOutputAssembly="false"`.
 - A test project references the project it tests (plus what its test models need) and `MyApp.Tests.Shared`.
   `MyApp.Tests.Shared` references no `Src/` project. `Src/` never references `Tests/`.
@@ -128,9 +136,10 @@ Read the matching file before working on a topic. They are plain Markdown, writt
 | reading from or writing to the cache | [cache.md](docs/archi/cache.md) |
 | adding a paginated list, changing a paginated entity, making a type filterable, working on the generator | [pagination-generator.md](docs/archi/pagination-generator.md) |
 | adding a route, an API request or response, a validator | [endpoints.md](docs/archi/endpoints.md) |
-| working on auth, users, CORS, error responses, soft deletion, versioning, health checks, file storage, logging | [cross-cutting.md](docs/archi/cross-cutting.md) |
+| working on API auth, users, error responses, soft deletion, versioning, OpenAPI, health checks, file storage, logging | [cross-cutting.md](docs/archi/cross-cutting.md) |
+| touching the Gateway: a proxied route, the session, token refresh, CSRF, login or logout, its configuration | [gateway.md](docs/archi/gateway.md) |
 | writing a test, adding a test project, touching the test infrastructure | [tests.md](docs/archi/tests.md) |
-| changing a GitHub workflow, the Docker image build or Codecov | [ci.md](docs/archi/ci.md) |
+| changing a GitHub workflow, the Docker images or Codecov | [ci.md](docs/archi/ci.md) |
 
 The [README](README.md) is the user-facing documentation (getting started, pagination request format, Docker).
 
@@ -188,7 +197,8 @@ The essentials, always applicable. Details, infrastructure and recipes are in [t
   `[Trait(TestCategory.Name, TestCategory.Xxx)]`. A convention test enforces it.
 - Levels: **unit** (in memory, no Docker) only where HTTP cannot reach or has too many cases; **integration** for the
   real layer on PostgreSQL and Redis containers (business rules are tested on the service); **functional** for what
-  HTTP adds (status codes, auth, problem details).
+  HTTP adds (status codes, auth, problem details). The Gateway is tested through HTTP against fake clusters and a
+  fake Keycloak ([tests](docs/archi/tests.md#gateway-tests)).
 - Test our code, not the frameworks; behaviour, not implementation; one behaviour at one level. No test for a
   missing feature: document it instead.
 - Names: `Method_Context_ExpectedResult`. Pass `Ct` (`TestContext.Current.CancellationToken`) to async calls.
@@ -206,8 +216,10 @@ The essentials, always applicable. Details, infrastructure and recipes are in [t
 
 - Adding an interface to `Services.Abstractions` without exactly one implementation in `Services` makes startup fail
   ([host composition](docs/archi/host-composition.md#automatic-service-registration)).
-- Missing required configuration makes startup fail with the list of missing `Api:...` keys
+- Missing required configuration makes startup fail with the list of missing `Api:...` or `Gateway:...` keys
   ([configuration](docs/archi/configuration.md)).
+- A Gateway route reached by the browser with its cookie needs the `Gateway.RequireCsrf` metadata, and a `QUERY`
+  endpoint must never change state: safe methods skip the CSRF check ([gateway](docs/archi/gateway.md#pitfalls)).
 - Migrations and SQL scripts run automatically in `Development` only. Other environments must apply them explicitly.
   A SQL script in a folder not matching the exact migration id is silently ignored
   ([entities and migrations](docs/archi/entities-and-migrations.md#pitfalls)).

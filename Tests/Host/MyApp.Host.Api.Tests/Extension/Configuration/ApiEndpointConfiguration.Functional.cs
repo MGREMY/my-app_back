@@ -9,17 +9,18 @@ public sealed partial class ApiEndpointConfigurationTests
 {
     [Trait(TestCategory.Name, TestCategory.Functional)]
     [Collection(DatabaseCollection.Name)]
-    public sealed class Functional(ContainersFixture containers, ApiFactory factory) : ApiFunctionalTest(containers, factory)
+    public sealed class Functional(ContainersFixture containers, ApiFactory factory)
+        : ApiFunctionalTest(containers, factory)
     {
-        private const string Route = "/misc/anti-forgery-token";
         private const string UnsupportedVersionProblemType = "https://docs.api-versioning.org/problems#unsupported";
+        private static readonly string Route = $"/users/{Guid.Empty}";
 
         [Fact]
         public async Task Request_NoVersion_UsesDefaultVersionAndReportsSupportedVersions()
         {
-            using var response = await CreateClient().GetAsync(Route, Ct);
+            using var response = await CreateClient().AsUser().GetAsync(Route, Ct);
 
-            response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
             response.Headers.GetValues("api-supported-versions").ShouldContain("1.0");
         }
 
@@ -28,9 +29,9 @@ public sealed partial class ApiEndpointConfigurationTests
         [InlineData("1")]
         public async Task Request_SupportedVersionInQueryString_Succeeds(string version)
         {
-            using var response = await CreateClient().GetAsync($"{Route}?api-version={version}", Ct);
+            using var response = await CreateClient().AsUser().GetAsync($"{Route}?api-version={version}", Ct);
 
-            response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         }
 
         [Theory]
@@ -38,7 +39,7 @@ public sealed partial class ApiEndpointConfigurationTests
         [InlineData(false)]
         public async Task Request_UnsupportedVersion_Returns400Problem(bool inHeader)
         {
-            var client = CreateClient();
+            var client = CreateClient().AsUser();
             using var response = inHeader
                 ? await client.WithApiVersionHeader("2.0").GetAsync(Route, Ct)
                 : await client.GetAsync($"{Route}?api-version=2.0", Ct);

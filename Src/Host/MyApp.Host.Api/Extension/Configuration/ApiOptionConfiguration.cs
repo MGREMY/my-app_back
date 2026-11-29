@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+
 namespace MyApp.Host.Api.Extension.Configuration;
 
 public static class ApiOptionConfiguration
@@ -6,35 +8,30 @@ public static class ApiOptionConfiguration
         where TBuilder : IHostApplicationBuilder
     {
         /// <summary>
-        ///     Bind and validate the API configuration from the <see cref="ApiOption.SectionKey" /> section.
-        ///     Single source of truth for every configuration that needs it.
+        ///     Bind <see cref="ApiOption" /> to the <see cref="ApiOption.SectionKey" /> section, validated by
+        ///     <see cref="ApiOptionValidator" /> at startup (and on first read). Every configuration that needs a
+        ///     setting reads it through <see cref="IOptions{TOptions}" />: call this first.
         /// </summary>
-        /// <exception cref="InvalidOperationException">If one or more settings are missing</exception>
-        public ApiOption GetAppConfig()
+        public TBuilder AddAppOptions()
         {
-            var config = builder.Configuration
-                .GetSection(ApiOption.SectionKey)
-                .Get<ApiOption>() ?? new ApiOption();
+            builder.Services.AddSingleton<IValidateOptions<ApiOption>, ApiOptionValidator>();
+            builder.Services
+                .AddOptions<ApiOption>()
+                .BindConfiguration(ApiOption.SectionKey)
+                .ValidateOnStart();
 
-            List<string> missingSettings = [];
+            return builder;
+        }
+    }
 
-            Require(config.Database.ConnectionString, "Database:ConnectionString");
-            Require(config.Cache.ConnectionString, "Cache:ConnectionString");
-            Require(config.Auth.Domain, "Auth:Domain");
-            Require(config.Auth.Audience, "Auth:Audience");
-            Require(config.Services.DataPath, "Services:DataPath");
-
-            if (missingSettings.Count > 0)
-                throw new InvalidOperationException(
-                    $"Missing configuration: {string.Join(", ", missingSettings)}");
-
-            return config;
-
-            void Require(string value, string path)
-            {
-                if (string.IsNullOrWhiteSpace(value))
-                    missingSettings.Add($"{ApiOption.SectionKey}:{path}");
-            }
+    extension(IServiceProvider serviceProvider)
+    {
+        /// <summary>
+        ///     The validated <see cref="ApiOption" />, for the registrations that take a factory instead of options.
+        /// </summary>
+        public ApiOption GetAppOption()
+        {
+            return serviceProvider.GetRequiredService<IOptions<ApiOption>>().Value;
         }
     }
 }

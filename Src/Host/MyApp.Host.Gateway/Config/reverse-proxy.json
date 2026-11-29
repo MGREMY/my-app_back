@@ -1,0 +1,127 @@
+{
+  "ReverseProxy": {
+    "Routes": {
+      "api-scalar": {
+        "ClusterId": "back",
+        "Order": 0,
+        "AuthorizationPolicy": "anonymous",
+        "Match": {
+          "Path": "/api/scalar/{**catch-all}"
+        },
+        "Transforms": [
+          {
+            "PathRemovePrefix": "/api"
+          },
+          {
+            "X-Forwarded": "Set",
+            "For": "Set",
+            "Proto": "Set",
+            "Host": "Set",
+            "Prefix": "Off"
+          },
+          {
+            "RequestHeader": "X-Forwarded-Prefix",
+            "Set": "/api"
+          }
+        ]
+      },
+      "api-openapi": {
+        "ClusterId": "back",
+        "Order": 0,
+        "AuthorizationPolicy": "anonymous",
+        "Match": {
+          "Path": "/api/openapi/{**catch-all}"
+        },
+        "Transforms": [
+          {
+            "PathRemovePrefix": "/api"
+          },
+          {
+            "X-Forwarded": "Set",
+            "For": "Set",
+            "Proto": "Set",
+            "Host": "Set",
+            "Prefix": "Off"
+          },
+          {
+            "RequestHeader": "X-Forwarded-Prefix",
+            "Set": "/api"
+          }
+        ]
+      },
+      "api": {
+        "ClusterId": "back",
+        "Order": 1,
+        "AuthorizationPolicy": "default",
+        "Metadata": {
+          "Gateway.AttachToken": "true",
+          "Gateway.RequireCsrf": "true"
+        },
+        "Match": {
+          "Path": "/api/{**catch-all}"
+        },
+        "Transforms": [
+          {
+            "PathRemovePrefix": "/api"
+          },
+          {
+            "X-Forwarded": "Set",
+            "For": "Set",
+            "Proto": "Set",
+            "Host": "Set",
+            "Prefix": "Off"
+          },
+          {
+            "RequestHeader": "X-Forwarded-Prefix",
+            "Set": "/api"
+          }
+        ]
+      },
+      "front": {
+        "ClusterId": "front",
+        "Order": 100,
+        "AuthorizationPolicy": "anonymous",
+        "Match": {
+          "Path": "/app/{**catch-all}"
+        }
+      }
+    },
+    "Clusters": {
+      "back": {
+        "HealthCheck": {
+          "Active": {
+            "Enabled": false,
+            "Interval": "00:00:15",
+            "Timeout": "00:00:05",
+            "Policy": "ConsecutiveFailures",
+            "Path": "/alive"
+          },
+          "Passive": {
+            "Enabled": true,
+            "Policy": "TransportFailureRate",
+            "ReactivationPeriod": "00:00:30"
+          }
+        },
+        "Destinations": {
+          "d1": {
+            "Address": "http://set-by-gateway-clusters/"
+          }
+        }
+      },
+      "front": {
+        "HealthCheck": {
+          "Passive": {
+            "Enabled": true,
+            "Policy": "TransportFailureRate",
+            "ReactivationPeriod": "00:00:30"
+          }
+        },
+        "Destinations": {
+          "d1": {
+            "Address": "http://set-by-gateway-clusters/"
+          }
+        }
+      }
+    }
+  }
+}

@@ -100,7 +100,8 @@ Service and generator tests never depend on authentication.
 Each project using the containers has a `TestInfrastructure/DatabaseCollection` (`[Collection(DatabaseCollection.Name)]`,
 name `"Database"`). The integration and functional classes share the container database, so they join this collection
 and run one after the other. Unit classes, and classes working on their own `TemporaryDatabase`, stay outside of it
-and run in parallel.
+and run in parallel. The Gateway tests use no database: their shared host is the `GatewayCollection` (name
+`"Gateway"`, see [Gateway tests](#gateway-tests)).
 
 ### Base classes
 
@@ -114,6 +115,9 @@ and run in parallel.
 - **`ApiFunctionalTest`**: API host, `CreateClient()`, `SeedUsersAsync`, and problem readers:
   `ReadProblemWithCodeAsync(response, code)` also checks the `code` of the problem,
   `ReadValidationErrorsAsync(response)` returns the `errors` of a validation problem.
+- **`GatewayFunctionalTest`**: Gateway host and its fakes (`Api`, `Front`, `IdentityProvider`), reset before each
+  test; `CreateClient()` (an anonymous browser) and `CreateClientAsync(session)` (a signed-in one). Also the base of
+  the Gateway integration tests, which resolve their service from `Factory.Services`.
 
 Service tests reach the kind of error with `result.Value.ShouldBeServiceError<NotFoundError>()`
 (`ServiceResponseAssertions`).
@@ -142,11 +146,40 @@ Rules:
   and starts lazily.
 - JWT bearer is replaced by `TestAuthHandler`, which produces the claims read by `ClaimsPrincipalExtension`.
 - Tests only express who calls, with `ApiClientAuthExtensions`: clients are anonymous by default (`AsAnonymous()`),
-  `AsUser(...)`, `AsAdmin(...)` (both also take a `TestUsers` user) or `As(TestUser)`.
-  `await client.WithAntiforgeryTokenAsync()` sends the antiforgery token like a SPA. Other request options are in
+  `AsUser(...)`, `AsAdmin(...)` (both also take a `TestUsers` user) or `As(TestUser)`. Other request options are in
   `ApiClientExtensions` (`WithAccept`, `WithApiVersionHeader`, `QueryAsJsonAsync`).
-- No test builds tokens, cookies, claims or authentication headers itself. When authentication moves behind the BFF,
-  only `ApiFactory`, `TestAuthHandler` and `ApiClientAuthExtensions` change, never the test bodies.
+- No test builds tokens, cookies, claims or authentication headers itself: only `ApiFactory`, `TestAuthHandler` and
+  `ApiClientAuthExtensions` know how a caller is authenticated.
+- The API is tested on its own, as the Gateway calls it: a Bearer caller, without cookie nor antiforgery. What the
+  Gateway adds (session, CSRF, token forwarding) belongs to the Gateway tests.
+
+## Gateway tests
+
+`MyApp.Host.Gateway.Tests` runs the real Gateway (`GatewayFactory`, `WebApplicationFactory<Program>`) in the
+`Testing` environment, on the Redis container. It is not `Development`, so the production cookie names (`__Host-`)
+and policies (`Secure`) apply: clients call `https://localhost`.
+
+What stands for the other parts of the system:
+
+| Part | Replaced by | How |
+|------|-------------|-----|
+| The API and the front (YARP clusters) | `FakeBackend` | A real Kestrel server on a loopback port (YARP forwards over the network). It answers `200` and records each request (`Api.Requests`, `Front.Requests`): method, path, headers. |
+| Keycloak | `FakeIdentityProvider` | The OIDC configuration manager of both the OIDC and JWT bearer schemes (metadata and signing keys, no network), and the handler of the `keycloak` HTTP client (token endpoint, programmable: `RefreshReturns`, `RefreshFails`, `RefreshUnreachable`). It signs the tokens tests send (`CreateAccessToken`, `CreateLogoutToken`) and can rotate its keys (`RotateKeys`). |
+| The OIDC login round trip | `TestSession` + `GatewayFactory.SignInPath` | A test-only endpoint signs in the posted session with the real cookie handler and ticket store, as at the end of a login: claims (`sub`, `sid`, roles) and tokens (access, refresh, expiry). |
+
+Rules:
+
+- Tests express who calls with `GatewayClientExtensions`: a browser with a session (`CreateClientAsync(session)`),
+  its CSRF token (`WithCsrfTokenAsync()`, read from `/bff/user` like the front), a Bearer client (`WithBearer`), a
+  navigation (`AsNavigation()`). They never build cookies or antiforgery tokens themselves.
+- Every test creates its own sessions (`TestSession.Create()`, unique `sub` and `sid`), so Redis is never flushed:
+  it also holds the Data Protection keys of the host.
+- `ExpiringIn(...)` sets the expiry of the access token: within 60 seconds it is refreshed, in the past it is
+  expired.
+- What the API does with the forwarded request is tested by the API tests. The Gateway tests check what the API
+  receives (path, `Authorization`, cookies, forwarded headers), and that it receives nothing when the Gateway refuses.
+- `UserSyncService` runs inside the OIDC callback, which HTTP cannot reach without a real login: it is unit tested,
+  with the API and the end session endpoint replaced.
 
 ## Adding a test
 
@@ -173,7 +206,8 @@ Rules:
    ```
 
 3. A unit class has no fixture and no collection. An integration or functional class inherits the base class of its
-   project (or calls `EnsureStartedAsync`) and joins `[Collection(DatabaseCollection.Name)]`.
+   project (or calls `EnsureStartedAsync`) and joins the collection of its project
+   (`[Collection(DatabaseCollection.Name)]`, `[Collection(GatewayCollection.Name)]` for the Gateway).
 
 ### Adding a test project
 

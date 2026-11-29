@@ -10,13 +10,13 @@ public static class Extension
         /// <summary>
         ///     Register the <see cref="AppDbContext" /> backed by PostgreSQL.
         /// </summary>
-        /// <param name="postgresConnectionString">PostgreSQL connection string</param>
-        public IServiceCollection AddMyAppPersistence(string postgresConnectionString)
+        /// <param name="postgresConnectionString">PostgreSQL connection string, read when the pool is created</param>
+        public IServiceCollection AddMyAppPersistence(Func<IServiceProvider, string> postgresConnectionString)
         {
-            services.AddDbContextPool<AppDbContext>(options =>
+            services.AddDbContextPool<AppDbContext>((serviceProvider, options) =>
             {
                 options.UseLazyLoadingProxies();
-                options.UseNpgsql(postgresConnectionString,
+                options.UseNpgsql(postgresConnectionString(serviceProvider),
                     npgOptions => { npgOptions.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName); });
             });
 

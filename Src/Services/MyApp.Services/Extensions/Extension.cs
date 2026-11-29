@@ -1,8 +1,10 @@
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.DependencyInjection;
 using MyApp.Services.Abstractions;
 using MyApp.Services.Caching;
 using MyApp.Services.IO;
 using ZiggyCreatures.Caching.Fusion;
+using ZiggyCreatures.Caching.Fusion.Backplane.StackExchangeRedis;
 
 namespace MyApp.Services.Extensions;
 
@@ -15,7 +17,8 @@ public static class Extension
         ///     Infrastructure (database, distributed cache) must be registered by the host,
         ///     e.g. with <c>AddMyAppPersistence</c> and <see cref="AddMyAppCache" />.
         /// </summary>
-        public IServiceCollection AddMyAppServices(Action<ServiceOption> options)
+        /// <param name="options">Sets the <see cref="ServiceOption" />, read from the container when first needed</param>
+        public IServiceCollection AddMyAppServices(Action<IServiceProvider, ServiceOption> options)
         {
             return services
                 .AddServiceOption(options)
@@ -26,15 +29,19 @@ public static class Extension
         ///     Register FusionCache (memory L1 + Redis L2 + Redis backplane).
         ///     The backplane propagates removals to the L1 of every instance.
         /// </summary>
-        /// <param name="redisConnectionString">Redis connection string</param>
-        public IServiceCollection AddMyAppCache(string redisConnectionString)
+        /// <param name="redisConnectionString">Redis connection string, read when the cache is created</param>
+        public IServiceCollection AddMyAppCache(Func<IServiceProvider, string> redisConnectionString)
         {
             services
-                .AddStackExchangeRedisCache(options => { options.Configuration = redisConnectionString; })
-                .AddFusionCacheStackExchangeRedisBackplane(options =>
-                {
-                    options.Configuration = redisConnectionString;
-                })
+                .AddOptions<RedisCacheOptions>()
+                .Configure<IServiceProvider>((options, sp) => options.Configuration = redisConnectionString(sp));
+            services
+                .AddOptions<RedisBackplaneOptions>()
+                .Configure<IServiceProvider>((options, sp) => options.Configuration = redisConnectionString(sp));
+
+            services
+                .AddStackExchangeRedisCache(_ => { })
+                .AddFusionCacheStackExchangeRedisBackplane()
                 .AddFusionCacheSystemTextJsonSerializer()
                 .AddFusionCache()
                 .WithCacheKeyPrefix("myApp:")
@@ -46,9 +53,13 @@ public static class Extension
             return services;
         }
 
-        private IServiceCollection AddServiceOption(Action<ServiceOption> options)
+        private IServiceCollection AddServiceOption(Action<IServiceProvider, ServiceOption> options)
         {
-            return services.Configure(options);
+            services
+                .AddOptions<ServiceOption>()
+                .Configure<IServiceProvider>((option, sp) => options(sp, option));
+
+            return services;
         }
 
         private IServiceCollection AddServices()

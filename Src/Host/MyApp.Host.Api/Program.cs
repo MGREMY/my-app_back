@@ -7,37 +7,27 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder
     .AddServiceDefaults()
+    .AddAppOptions()
+    .AddAppForwardedHeaders()
     .AddAppProblemDetails()
     .AddAppAuthorization()
     .AddAppAuthentication()
-    .AddAppCors()
     .AddAppServices()
     .AddAppHealthChecks()
     .AddAppVersioning()
     .AddAppValidation();
 
-builder.Services
-    .AddAntiforgery(options =>
-    {
-        options.HeaderName = "X-XSRF-TOKEN";
-        options.Cookie.Name = "XSRF-TOKEN";
-        options.Cookie.HttpOnly = false;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
-        options.Cookie.SameSite = SameSiteMode.Strict;
-    });
-
 var app = builder.Build();
 
 app
-    .UseAppCors()
+    .UseAppForwardedHeaders()
     .UseAppDomainExceptionHandler()
     .UseAppProblemDetails()
     .UseAppAuthentication()
     .UseAppAuthorization()
     .UseAppOpenApi()
     .MapDefaultEndpoint(ServiceDefaultConstant.HealthEndpointPath, ServiceDefaultConstant.AliveEndpointPath)
-    .UseAppEndpoints()
-    .UseAntiforgery();
+    .UseAppEndpoints();
 
 if (app.Environment.IsDevelopment())
     await using (var scope = app.Services.CreateAsyncScope())

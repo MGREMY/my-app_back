@@ -1,6 +1,10 @@
 # MyApp Backend
 
-Backend API template built with ASP.NET Core Minimal API on .NET 11.
+Backend API template built with ASP.NET Core Minimal API on .NET 11, behind a BFF gateway (YARP).
+
+The Gateway is the only entry point: it serves the front under `/app`, proxies the API under `/api` and handles the
+browser session under `/bff`. The browser only holds an opaque session cookie; the tokens stay on the server and the
+API only receives Bearer tokens.
 
 Architecture, conventions and step-by-step recipes (adding an entity, a service, an endpoint, a setting...) are
 documented in [AGENTS.md](AGENTS.md) and, topic by topic, in [`docs/archi/`](docs/archi).
@@ -11,7 +15,8 @@ documented in [AGENTS.md](AGENTS.md) and, topic by topic, in [`docs/archi/`](doc
 - **API**: ASP.NET Core Minimal API with API versioning
 - **Database**: PostgreSQL through Entity Framework Core
 - **Cache**: FusionCache (in-memory + Redis, with a Redis backplane for multi-instance invalidation)
-- **Authentication**: JWT bearer (Keycloak in development)
+- **Gateway**: YARP reverse proxy and BFF (OpenID Connect, server-side sessions in Redis, CSRF protection)
+- **Authentication**: OpenID Connect at the Gateway, JWT bearer at the API (Keycloak in development)
 - **Documentation**: OpenAPI with Scalar UI
 - **Observability**: OpenTelemetry, Serilog, health checks
 - **Local orchestration**: .NET Aspire
@@ -19,11 +24,13 @@ documented in [AGENTS.md](AGENTS.md) and, topic by topic, in [`docs/archi/`](doc
 
 ## Features
 
+- BFF gateway: login, logout and back-channel logout, token refresh, CSRF protection, Bearer pass-through for
+  non-browser clients
 - JWT authentication and role-based authorization
 - Generated pagination, filtering and sorting
 - Reusable query specifications
 - Soft deletion
-- Localized error messages (English, French)
+- Stable error codes in RFC 9457 problem details
 - Health checks and OpenTelemetry
 
 ## Prerequisites
@@ -40,14 +47,16 @@ dotnet build MyApp.slnx
 
 ### Run with Aspire (recommended)
 
-Starts the API together with PostgreSQL, Redis, Keycloak and MailPit:
+Starts the Gateway and the API together with PostgreSQL, Redis, Keycloak and MailPit:
 
 ```bash
 dotnet run --project Src/AppHost
 ```
 
-Ports and credentials of the dependencies are set in `Src/AppHost/appsettings.Development.json`, under the
-`api_config` section. The Aspire dashboard gives access to every resource and to the API.
+Ports and settings of the dependencies are set in `Src/AppHost/appsettings.Development.json`, under the
+`api_config` and `gateway_config` sections; secrets (passwords, client secret) are AppHost parameters. The Aspire
+dashboard gives access to every resource. The Gateway (`http://localhost:5299`) links to the front (`/app`) and to
+the Scalar UI (`/api/scalar`); the API itself is not exposed.
 
 ### Run the API alone
 
@@ -63,7 +72,18 @@ and lists the missing keys.
 In the `Development` environment:
 
 - pending migrations and SQL scripts are applied automatically at startup;
-- the Scalar UI is available at `/scalar`.
+- the Scalar UI is available at `/scalar` (`/api/scalar` through the Gateway). Its *Authorize* button signs in on
+  Keycloak with the public client `myApp-scalar`.
+
+### The Gateway
+
+```bash
+dotnet run --project Src/Host/MyApp.Host.Gateway
+```
+
+The Gateway listens on `http://localhost:5299` and reads a `Gateway` section: cluster addresses (API, front), Redis,
+the OIDC client and the session timeout. Its routes, authentication, sessions and logout flows are described in
+[docs/archi/gateway.md](docs/archi/gateway.md).
 
 ## Configuration
 
@@ -79,10 +99,11 @@ The API reads a single `Api` section, from environment variables (`__` as separa
 | `Api:Cache:ConnectionString`   | yes      | Redis connection string             |
 | `Api:Auth:Domain`              | yes      | JWT authority (issuer)              |
 | `Api:Auth:Audience`            | yes      | JWT audience                        |
-| `Api:Cors:Origins`             | no       | Allowed CORS origins (array)        |
+| `Api:ForwardedHeaders:KnownNetworks` | no | Networks of the trusted proxies, the Gateway (CIDR array) |
 | `Api:Services:DataPath`        | yes      | Folder used for file storage        |
 
-When running through Aspire, these values are injected by `Src/AppHost/Program.cs`.
+When running through Aspire, these values are injected by the AppHost (`Src/AppHost/Extension/`). The Gateway
+settings are listed in [docs/archi/gateway.md](docs/archi/gateway.md#configuration).
 
 ## Database migrations
 
@@ -268,6 +289,7 @@ integration or functional test:
 | Unit        | One class in memory                                                              | no           |
 | Integration | Services, generated pagination and migrations on PostgreSQL and Redis containers | yes          |
 | Functional  | The whole API over HTTP, on the containers, with a test authentication           | yes          |
+| Functional  | The whole Gateway over HTTP, on Redis, with fake clusters and a fake Keycloak    | yes          |
 
 The containers are started by Testcontainers, once per test project, only when a test needs them.
 
@@ -306,7 +328,9 @@ to disable it again.
 Src/
 ├── AppHost/                          Aspire orchestration (development only)
 ├── ServiceDefaults/                  Logging, OpenTelemetry, health endpoints
-├── Host/MyApp.Host.Api/              Endpoints, API contracts, host configuration
+├── Host/
+│   ├── MyApp.Host.Api/               Endpoints, API contracts, host configuration
+│   └── MyApp.Host.Gateway/           BFF gateway: reverse proxy, sessions, OIDC, CSRF
 ├── Domain/
 │   ├── MyApp.Domain.Models/          Entities, DbContext, migrations, SQL scripts
 │   └── MyApp.Domain.Specifications/  Reusable query predicates
@@ -316,7 +340,9 @@ Src/
     └── MyApp.Services.Generators/    Pagination source generator
 Tests/
 ├── MyApp.Tests.Shared/               Shared test infrastructure (containers, database reset, categories)
-├── Host/MyApp.Host.Api.Tests/        API unit and functional tests
+├── Host/
+│   ├── MyApp.Host.Api.Tests/         API unit and functional tests
+│   └── MyApp.Host.Gateway.Tests/     Gateway unit, integration and functional tests
 ├── Domain/
 │   ├── MyApp.Domain.Models.Tests/
 │   └── MyApp.Domain.Specifications.Tests/
@@ -327,47 +353,56 @@ Tests/
 
 ## Docker
 
-The image is built from `docker/myApp/Dockerfile` and listens on port `8080`:
+Two images, both listening on port `8080`:
+
+| Image   | Dockerfile                  | Published as                     |
+|---------|-----------------------------|----------------------------------|
+| API     | `docker/myApp/Dockerfile`   | `ghcr.io/<owner>/<repo>`         |
+| Gateway | `docker/gateway/Dockerfile` | `ghcr.io/<owner>/<repo>-gateway` |
 
 ```bash
 docker build -f docker/myApp/Dockerfile -t myapp .
+docker build -f docker/gateway/Dockerfile -t myapp-gateway .
 ```
 
-A multi-architecture image (`linux/amd64`, `linux/arm64`) is pushed to `ghcr.io` on every published GitHub release.
+Multi-architecture images (`linux/amd64`, `linux/arm64`) are pushed to `ghcr.io` on every published GitHub release.
 
-### Running the image
+### Running the images
 
-The container runs in the `Production` environment: `appsettings.Development.json` is not loaded, so every required
-`Api` setting must be provided, usually as environment variables (`__` as separator). Arrays use one variable per
-item, with its index: `Api__Cors__Origins__0`, `Api__Cors__Origins__1`...
+The containers run in the `Production` environment: `appsettings.Development.json` is not loaded, so every required
+`Api` and `Gateway` setting must be provided, usually as environment variables (`__` as separator). Arrays use one
+variable per item, with its index: `Gateway__Auth__Scopes__0`, `Gateway__Auth__Scopes__1`...
 
-```bash
-docker run -p 8080:8080 \
-  -e Api__Database__ConnectionString="Host=db;Port=5432;Username=app;Password=secret;Database=myApp" \
-  -e Api__Cache__ConnectionString="redis:6379,password=secret" \
-  -e Api__Auth__Domain="https://auth.example.com/realms/myApp" \
-  -e Api__Auth__Audience="myApp-back" \
-  -e Api__Cors__Origins__0="https://app.example.com" \
-  -e Api__Services__DataPath="/app/data" \
-  -v myapp-data:/app/data \
-  myapp
-```
-
-The same with Docker Compose:
+Only the Gateway publishes a port; the API stays on the internal network:
 
 ```yaml
 services:
-  api:
-    image: myapp
+  gateway:
+    image: myapp-gateway
     ports:
       - "8080:8080"
+    environment:
+      Gateway__Clusters__back: "http://api:8080"
+      Gateway__Clusters__front: "http://front:80"
+      Gateway__Cache__ConnectionString: "redis:6379,password=secret"
+      Gateway__Auth__Authority: "https://auth.example.com/realms/myApp"
+      Gateway__Auth__ClientId: "myApp-bff"
+      Gateway__Auth__ClientSecret: "<from your secret store>"
+      Gateway__Auth__Scopes__0: "openid"
+      Gateway__Auth__Scopes__1: "profile"
+      Gateway__Auth__Scopes__2: "email"
+      Gateway__Auth__Audience: "myApp-back"
+      Gateway__Session__IdleTimeout: "00:30:00"
+      Gateway__ForwardedHeaders__KnownNetworks__0: "10.0.0.0/8"
+
+  api:
+    image: myapp
     environment:
       Api__Database__ConnectionString: "Host=db;Port=5432;Username=app;Password=secret;Database=myApp"
       Api__Cache__ConnectionString: "redis:6379,password=secret"
       Api__Auth__Domain: "https://auth.example.com/realms/myApp"
       Api__Auth__Audience: "myApp-back"
-      Api__Cors__Origins__0: "https://app.example.com"
-      Api__Cors__Origins__1: "https://admin.example.com"
+      Api__ForwardedHeaders__KnownNetworks__0: "172.16.0.0/12"
       Api__Services__DataPath: "/app/data"
     volumes:
       - myapp-data:/app/data
@@ -375,6 +410,9 @@ services:
 volumes:
   myapp-data:
 ```
+
+Use your own networks for the `KnownNetworks` values: the proxies in front of the Gateway for the Gateway, the
+network of the Gateway for the API.
 
 For a long configuration, a JSON file can be mounted instead. It is loaded for the `Production` environment and
 supports real arrays; keep secrets in environment variables, which override it:
@@ -386,15 +424,21 @@ supports real arrays; keep secrets in environment variables, which override it:
 
 Notes:
 
-- The HTTP port is set to `8080` by `docker/myApp/entrypoint.sh`.
-- Health endpoints are available in every environment: `/alive` for liveness probes (the process responds) and
-  `/health` for readiness (PostgreSQL, Redis and disk checks, detailed JSON report).
+- The HTTP port is set to `8080` by the `entrypoint.sh` of each image.
+- The browser must reach the Gateway in HTTPS: outside development its cookies are `__Host-` and `Secure`. When a
+  load balancer ends TLS, it must send `X-Forwarded-Proto` and be listed in `Gateway:ForwardedHeaders:KnownNetworks`,
+  otherwise the login fails (see [docs/archi/gateway.md](docs/archi/gateway.md#production)).
+- The Keycloak realm of `Src/AppHost` is for development only: in production, configure the Gateway client (redirect
+  URIs, back-channel logout URL, audience and roles mappers) as described in the same page.
+- Health endpoints are available in every environment on both images: `/alive` for liveness probes (the process
+  responds) and `/health` for readiness (the API also checks PostgreSQL, Redis and the disk, with a detailed JSON
+  report).
 - Use an absolute `DataPath` backed by a volume, otherwise stored files are lost when the container is recreated.
-  The container runs as the `app` user, which owns `/app`.
+  The containers run as the `app` user, which owns `/app`.
 - Migrations are not applied at startup outside `Development`: apply them beforehand (see
   [Database migrations](#database-migrations)).
-- Environment variables are visible with `docker inspect`. In production, inject secrets with the orchestrator's
-  secret management (Docker secrets, Kubernetes secrets...).
+- Environment variables are visible with `docker inspect`. In production, inject secrets (the Gateway client secret,
+  the connection strings) with the orchestrator's secret management (Docker secrets, Kubernetes secrets...).
 
 ## Renaming the project
 
