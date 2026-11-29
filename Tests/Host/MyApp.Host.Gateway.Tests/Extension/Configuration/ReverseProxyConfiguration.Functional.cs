@@ -59,6 +59,16 @@ public sealed partial class ReverseProxyConfigurationTests
             Front.Requests.ShouldHaveSingleItem().Path.ShouldBe("/app/products/1");
             Api.Requests.ShouldBeEmpty();
         }
+        
+        [Fact]
+        public async Task Front_WithoutTrailingSlash_RedirectsToTheFrontHome()
+        {
+            using var response = await CreateClient().GetAsync("/app?tab=1", Ct);
+
+            response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+            response.Headers.Location.ShouldBe(new Uri("/app/?tab=1", UriKind.Relative));
+            Front.Requests.ShouldBeEmpty();
+        }
 
         // ---- CSRF -----------------------------------------------------------------------------------------------
 
