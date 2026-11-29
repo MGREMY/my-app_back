@@ -53,7 +53,6 @@ public sealed partial class BackChannelLogoutService
         if (result.Exception is SecurityTokenSignatureKeyNotFoundException)
         {
             // Keys rotate since the metadata was cached: refresh once and retry (JwtBearer does the same)
-            // oidc.ConfigurationManager can not be null (checked and thrown if so in ValidateAsync call)
             result = await ValidateAsync(oidc, logoutToken, await FetchFreshConfigurationAsync(oidc, ct));
         }
 
