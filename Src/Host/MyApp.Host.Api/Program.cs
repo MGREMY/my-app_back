@@ -35,7 +35,10 @@ if (app.Environment.IsDevelopment())
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         // Applies pending migrations, including their SQL scripts (see SqlScriptMigration)
-        await dbContext.Database.MigrateAsync();
+        if (dbContext.Database.GetMigrations().Any())
+            await dbContext.Database.MigrateAsync();
+        else
+            await dbContext.Database.EnsureCreatedAsync();
     }
 
 app.Run();

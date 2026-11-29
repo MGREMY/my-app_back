@@ -12,7 +12,7 @@
 
     <ItemGroup>
         <!-- Same versions as Src/Domain/MyApp.Domain.Models and Src/Services/MyApp.Services.Generators -->
-        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3"/>
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0"/>
     </ItemGroup>
 

@@ -2,7 +2,7 @@
 
     <ItemGroup>
         <!-- Design-time services (compile included) to run SqlScriptMigrationsGenerator like the EF Core tools -->
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>compile; runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
